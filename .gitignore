@@ -1,0 +1,6 @@
+# Temporary and config folders
+.gemini/
+.agents/
+node_modules/
+.DS_Store
+Thumbs.db

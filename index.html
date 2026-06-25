@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SQL Practice Arena - LeetCode Style</title>
+  <!-- SEO Meta Tags -->
+  <meta name="description" content="Practice SQL queries (MySQL, PostgreSQL, SQLite) with over 100 questions per difficulty level and interactive client-side execution.">
+  <meta name="author" content="Antigravity Dev">
+
+  <!-- Stylesheets -->
+  <link rel="stylesheet" href="styles.css">
+  
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- SQL.js WebAssembly Library -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+
+  <!-- Monaco Editor AMD Loader -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.39.0/min/vs/loader.min.js"></script>
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="app-header">
+    <div class="logo-section">
+      <i class="fa-solid fa-database"></i>
+      <h1>SQL<span>Practice</span></h1>
+    </div>
+    
+    <div class="header-controls">
+      <!-- Dialect Selector -->
+      <div>
+        <label for="dialectSelect" style="font-size: 0.75rem; color: var(--text-muted); margin-right: 5px;">Dialect:</label>
+        <select id="dialectSelect" class="dialect-selector">
+          <option value="sqlite">SQLite</option>
+          <option value="mysql">MySQL</option>
+          <option value="postgresql">PostgreSQL</option>
+        </select>
+      </div>
+
+      <!-- Difficulty Selector -->
+      <div>
+        <label for="difficultySelect" style="font-size: 0.75rem; color: var(--text-muted); margin-right: 5px;">Difficulty:</label>
+        <select id="difficultySelect" class="difficulty-selector">
+          <option value="beginner">Beginner</option>
+          <option value="easy">Easy</option>
+          <option value="medium">Medium</option>
+          <option value="intermediate">Intermediate</option>
+          <option value="hard">Hard</option>
+          <option value="advanced">Advanced</option>
+        </select>
+      </div>
+
+      <!-- Progress -->
+      <div class="progress-container">
+        <span>Progress: <strong id="progressText">0/100</strong></span>
+        <div class="progress-bar-bg">
+          <div id="progressBar" class="progress-bar-fill"></div>
+        </div>
+      </div>
+
+      <!-- Backup/Restore Progress -->
+      <div class="backup-controls" style="display: flex; align-items: center; gap: 8px; border-left: 1px solid var(--border-color); padding-left: 15px;">
+        <button class="btn btn-secondary" id="btnBackupProgress" style="padding: 4px 8px; font-size: 0.75rem; display: flex; align-items: center; gap: 4px;" title="Download progress backup file">
+          <i class="fa-solid fa-file-export"></i> Backup
+        </button>
+        <button class="btn btn-secondary" id="btnRestoreProgress" style="padding: 4px 8px; font-size: 0.75rem; display: flex; align-items: center; gap: 4px;" title="Upload progress backup file">
+          <i class="fa-solid fa-file-import"></i> Restore
+        </button>
+        <input type="file" id="restoreFileInput" style="display: none;" accept=".json">
+      </div>
+
+      <!-- User Profile Badge & Switch Button -->
+      <div class="user-badge-container" id="userBadgeContainer" style="display: flex; align-items: center; gap: 10px; border-left: 1px solid var(--border-color); padding-left: 15px;">
+        <span class="user-badge" id="headerUserBadge" style="font-size: 0.85rem; color: var(--color-medium); font-weight: 600; display: flex; align-items: center; gap: 6px;">
+          <i class="fa-solid fa-user-circle"></i> <span id="headerUserName">Guest</span>
+        </span>
+        <button class="btn btn-secondary" id="btnSwitchUser" style="padding: 4px 8px; font-size: 0.75rem; display: flex; align-items: center; gap: 4px;">
+          <i class="fa-solid fa-arrow-right-from-bracket"></i> Switch User
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Layout -->
+  <div class="app-layout">
+    
+    <!-- Sidebar / Question List -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="search-container">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="text" id="questionSearch" placeholder="Search questions (1-100)...">
+        </div>
+      </div>
+      <div class="question-list" id="questionList">
+        <!-- Questions will be injected here -->
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      
+      <!-- Left Pane (Tabs & Description) -->
+      <section class="left-pane" id="leftPane">
+        <div class="pane-tabs">
+          <button class="pane-tab active" data-tab="tab-description">
+            <i class="fa-regular fa-file-lines"></i> Description
+          </button>
+          <button class="pane-tab" data-tab="tab-docs">
+            <i class="fa-solid fa-book"></i> SQL Docs
+          </button>
+          <button class="pane-tab" data-tab="tab-solutions" id="solutionsTabButton">
+            <i class="fa-regular fa-lightbulb"></i> Solutions & Hints
+          </button>
+          <button class="pane-tab" data-tab="tab-quiz" id="quizTabButton">
+            <i class="fa-solid fa-circle-question"></i> Quiz
+          </button>
+          <button class="pane-tab" data-tab="tab-submissions">
+            <i class="fa-solid fa-clock-rotate-left"></i> Submissions
+          </button>
+        </div>
+
+        <div class="tab-content-container">
+          <!-- Description Tab -->
+          <div class="tab-panel active" id="tab-description">
+            <div class="problem-title">
+              <span id="problemId">#1</span>
+              <span id="problemTitle">Find Active Customers</span>
+            </div>
+            <div class="problem-meta">
+              <span id="problemDifficulty" class="difficulty-badge diff-easy">Easy</span>
+              <span id="problemTopic" class="problem-topic">SELECT & WHERE</span>
+            </div>
+            <div class="problem-description-text" id="problemDescription">
+              Please select a question from the sidebar to begin practicing.
+            </div>
+
+            <!-- Database Schema Visualizer -->
+            <div class="schema-section-title">
+              <i class="fa-solid fa-diagram-project"></i> Database Schema
+            </div>
+            <div class="schema-cards" id="schemaContainer">
+              <!-- Dynamically populated schema cards -->
+            </div>
+
+            <!-- Sample Input & Expected Output (directly in description) -->
+            <div class="schema-section-title" style="margin-top: 25px;">
+              <i class="fa-solid fa-vials"></i> Sample Input & Expected Output
+            </div>
+            <div id="descriptionTestcases" style="display: flex; flex-direction: column; gap: 15px;">
+              <!-- Dynamically populated sample inputs and expected outputs -->
+            </div>
+          </div>
+
+          <!-- Docs Tab -->
+          <div class="tab-panel" id="tab-docs" style="height: 100%; padding: 0; overflow: hidden; display: flex; flex-direction: column;">
+            <!-- Docs Tab Header (Search and Dialect selectors) -->
+            <div class="docs-header" style="padding: 10px 15px; background: var(--bg-panel); border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; gap: 15px;">
+              <div class="search-container" style="flex: 1;">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" id="docsSearch" placeholder="Search SQL docs..." style="padding-left: 30px; width: 100%; height: 32px; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-main); font-size: 0.8rem; outline: none;">
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+                <span style="font-size: 0.75rem; color: var(--text-muted);">Language:</span>
+                <select id="docsDialectSelect" class="dialect-selector" style="padding: 4px 8px; font-size: 0.75rem; height: 32px; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-main); outline: none; cursor: pointer;">
+                  <option value="sqlite">SQLite</option>
+                  <option value="mysql">MySQL/MariaDB</option>
+                  <option value="postgresql">PostgreSQL</option>
+                </select>
+              </div>
+            </div>
+            
+            <div class="docs-layout" style="flex: 1; display: flex; overflow: hidden; height: calc(100% - 53px);">
+              <!-- Sidebar of topics -->
+              <div class="docs-sidebar" id="docsSidebar" style="height: 100%;">
+                <!-- Dynamically filled with W3Schools topics -->
+              </div>
+              <!-- Content Pane -->
+              <div class="docs-content" id="docsContentPane" style="height: 100%; overflow-y: auto;">
+                <!-- Dynamically filled with selected topic details -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Solutions & Hints Tab -->
+          <div class="tab-panel" id="tab-solutions">
+            <div class="schema-section-title">
+              <i class="fa-solid fa-circle-info"></i> Progressive Hints
+            </div>
+            <div class="hints-container" id="hintsContainer">
+              <!-- Hints will be revealed step-by-step -->
+            </div>
+            
+            <div style="margin-top: 25px; display: none;" id="solutionBlock">
+              <div class="schema-section-title">
+                <i class="fa-solid fa-circle-check"></i> Dialect Solutions
+              </div>
+              <div class="solutions-wrapper">
+                <div>
+                  <div class="solution-dialect-title" id="solutionDialectLabel">SQLite Solution:</div>
+                  <pre class="solution-code-block" id="solutionCode">-- SELECT * FROM ...</pre>
+                </div>
+                <div>
+                  <div class="solution-dialect-title">Concept & Explanation:</div>
+                  <div class="solution-explanation" id="solutionExplanation">
+                    No explanation available.
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            <div id="hintPlaceholder" class="console-empty-state">
+              <i class="fa-regular fa-lightbulb"></i>
+              <p>Click the <strong>Retrieve Hint</strong> button below to show a hint.</p>
+            </div>
+          </div>
+
+          <!-- Submissions Tab -->
+          <div class="tab-panel" id="tab-submissions">
+            <div class="submission-history" id="submissionHistory">
+              <div class="console-empty-state">
+                <i class="fa-solid fa-clock-rotate-left"></i>
+                <p>No submission history for this question.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quiz Tab -->
+          <div class="tab-panel" id="tab-quiz" style="overflow-y: auto;">
+            <div class="quiz-container">
+              <div class="quiz-header-box" style="margin-bottom: 15px; border-bottom: 1px solid var(--border-color); padding-bottom: 15px;">
+                <h2 style="font-size: 1.25rem; font-weight: 600; display: flex; align-items: center; gap: 8px; color: var(--color-medium);">
+                  <i class="fa-solid fa-graduation-cap"></i> <span id="quizDifficultyLabel">Easy</span> Level Quiz
+                </h2>
+                <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 5px;">
+                  Test your SQL conceptual knowledge. Select the correct answer for each of the 5 questions!
+                </p>
+              </div>
+
+              <div id="quizQuestionsWrapper" class="quiz-questions-list" style="display: flex; flex-direction: column; gap: 20px;">
+                <!-- Inject questions dynamically -->
+              </div>
+
+              <div class="quiz-actions-bar" style="margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--border-color); display: flex; align-items: center; gap: 20px;">
+                <button class="btn btn-accent" id="btnSubmitQuiz" style="height: 38px;">
+                  <i class="fa-solid fa-circle-check"></i> Submit Quiz Answers
+                </button>
+                <button class="btn btn-secondary" id="btnResetQuiz" style="height: 38px; display: none;">
+                  <i class="fa-solid fa-arrow-rotate-left"></i> Retake Quiz
+                </button>
+                <span id="quizScoreText" style="font-weight: 700; font-size: 1.1rem; color: var(--color-success); transition: opacity 0.3s;"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Resizer Bar -->
+      <div class="split-resizer" id="splitResizer"></div>
+
+      <!-- Right Pane (Editor & Console) -->
+      <section class="right-pane" id="rightPane">
+        
+        <!-- Editor Container -->
+        <div class="editor-container">
+          <div class="editor-header">
+            <div class="editor-header-title">
+              <i class="fa-solid fa-code"></i> SQL Query Editor
+            </div>
+            <span style="font-size: 0.75rem; color: var(--text-muted);">
+              Shortcut: <kbd style="background: #3e3e3e; padding: 2px 5px; border-radius: 3px;">Ctrl + Enter</kbd> to Submit
+            </span>
+          </div>
+
+          <!-- Monaco Editor container instead of textarea -->
+          <div class="editor-textarea-wrapper" style="padding: 0;">
+            <div id="monacoEditorContainer" style="width: 100%; height: 100%; min-height: 250px;"></div>
+          </div>
+        </div>
+
+        <!-- Bottom Console (Collapsible) -->
+        <div class="console-container" id="consoleContainer">
+          <div class="console-header" id="consoleHeader">
+            <div class="console-tabs">
+              <div class="console-tab active" data-console-tab="panel-testcase">
+                <i class="fa-solid fa-flask"></i> Testcase
+              </div>
+              <div class="console-tab" data-console-tab="panel-result" id="resultTabButton">
+                <i class="fa-solid fa-terminal"></i> Result
+              </div>
+            </div>
+            <button class="console-toggle-btn" id="consoleToggleBtn">
+              <i class="fa-solid fa-chevron-down"></i>
+            </button>
+          </div>
+
+          <div class="console-content">
+            <!-- Testcase panel -->
+            <div class="console-panel active" id="panel-testcase">
+              <div id="testcaseWrapper">
+                <!-- Dynamically show sample tables and structures -->
+              </div>
+            </div>
+
+            <!-- Result panel -->
+            <div class="console-panel" id="panel-result">
+              <div id="resultOutputContainer">
+                <div class="console-empty-state">
+                  <i class="fa-regular fa-circle-play"></i>
+                  <p>Write your query and click <strong>Run Code</strong> or <strong>Submit</strong> to see results.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Action Bar (Footer) -->
+        <footer class="action-bar">
+          <div class="action-bar-left">
+            <button class="btn btn-secondary btn-hint-glow" id="btnGetHint">
+              <i class="fa-regular fa-lightbulb"></i> Retrieve Hint (<span id="hintCountText">0/3</span>)
+            </button>
+          </div>
+          <div class="action-bar-right">
+            <button class="btn btn-secondary" id="btnRunCode">
+              <i class="fa-solid fa-play"></i> Run Code
+            </button>
+            <button class="btn btn-accent" id="btnSubmit">
+              <i class="fa-solid fa-cloud-arrow-up"></i> Submit
+            </button>
+          </div>
+        </footer>
+
+      </section>
+
+    </main>
+
+  </div>
+
+  <!-- Success Overlay Overlay -->
+  <div class="success-overlay" id="successOverlay">
+    <div class="success-card">
+      <div class="success-icon">
+        <i class="fa-solid fa-check"></i>
+      </div>
+      <h2 style="color: var(--color-success);">Accepted!</h2>
+      <p id="successMessage">Congratulations! Your solution is accepted.</p>
+      <div style="display: flex; gap: 10px; justify-content: center;">
+        <button class="btn btn-secondary" id="btnOverlayClose">Close</button>
+        <button class="btn btn-accent" id="btnNextQuestion">Next Question <i class="fa-solid fa-arrow-right"></i></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Login Overlay Modal -->
+  <div class="login-overlay" id="loginOverlay" style="display: flex;">
+    <div class="login-card">
+      <div class="login-logo">
+        <i class="fa-solid fa-database"></i>
+        <h2>SQL<span>Practice</span></h2>
+      </div>
+      <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 20px; text-align: center;">
+        Select an existing profile or create a new username to save your progress.
+      </p>
+      
+      <!-- Existing Profiles Select -->
+      <div class="form-group" id="existingProfilesGroup" style="display: none; margin-bottom: 20px; width: 100%;">
+        <label for="profileSelect" style="display: block; font-size: 0.8rem; color: var(--text-hint); margin-bottom: 6px; text-align: left;">
+          Select Existing User:
+        </label>
+        <select id="profileSelect" class="dialect-selector" style="width: 100%; height: 38px; margin-bottom: 10px;">
+          <!-- Options dynamically injected -->
+        </select>
+        <button class="btn btn-secondary" id="btnLoginExisting" style="width: 100%; justify-content: center; height: 38px;">
+          <i class="fa-solid fa-circle-play"></i> Login with Profile
+        </button>
+        <div style="text-align: center; margin: 15px 0; border-bottom: 1px solid var(--border-color); line-height: 0.1em; width: 100%;">
+          <span style="background: var(--bg-panel); padding: 0 10px; font-size: 0.75rem; color: var(--text-muted);">or</span>
+        </div>
+      </div>
+
+      <!-- Create Profile -->
+      <div class="form-group" style="text-align: left; margin-bottom: 10px; width: 100%;">
+        <label for="newUsername" style="display: block; font-size: 0.8rem; color: var(--text-hint); margin-bottom: 6px;">
+          Create New Username:
+        </label>
+        <input type="text" id="newUsername" placeholder="Enter username in English (e.g. Somchai)" style="width: 100%; height: 38px; padding: 8px 12px; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-main); font-size: 0.85rem; outline: none; margin-bottom: 12px;">
+        <button class="btn btn-accent" id="btnRegisterUser" style="width: 100%; justify-content: center; height: 38px; margin-bottom: 15px;">
+          <i class="fa-solid fa-user-plus"></i> Create & Login
+        </button>
+        <div style="text-align: center; margin: 10px 0 15px; border-bottom: 1px solid var(--border-color); line-height: 0.1em; width: 100%;">
+          <span style="background: var(--bg-panel); padding: 0 10px; font-size: 0.75rem; color: var(--text-muted);">or</span>
+        </div>
+        <button class="btn btn-secondary" id="btnGoogleLogin" style="width: 100%; justify-content: center; height: 38px; background: white; color: #1c1c1c; border-color: #ddd; font-weight: 600; display: flex; align-items: center; gap: 8px; font-size: 0.85rem; transition: background-color 0.2s;">
+          <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" alt="Google Logo" style="width: 16px; height: 16px;"> Sign in with Google
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="questions.js"></script>
+  <script src="docs.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
