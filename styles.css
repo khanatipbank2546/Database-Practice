@@ -314,6 +314,11 @@ body {
   display: block;
 }
 
+#tab-docs.active {
+  display: flex !important;
+  flex-direction: column;
+}
+
 /* Description Tab Content */
 .problem-title {
   font-size: 1.35rem;
@@ -535,6 +540,7 @@ body {
   flex-direction: column;
   position: relative;
   background-color: var(--bg-editor);
+  min-height: 0;
 }
 
 .editor-header {
@@ -560,6 +566,7 @@ body {
   flex: 1;
   display: flex;
   position: relative;
+  min-height: 0;
 }
 
 .editor-gutter {
@@ -601,8 +608,25 @@ body {
   transition: height 0.2s ease;
 }
 
-.console-container.collapsed {
-  height: 40px !important;
+.console-container.dragging {
+  transition: none !important;
+}
+
+/* Horizontal Resizer helper for Bottom Console */
+.console-resizer {
+  height: 6px;
+  background-color: var(--bg-main);
+  border-top: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  cursor: row-resize;
+  transition: background-color 0.2s;
+  width: 100%;
+  flex-shrink: 0;
+  z-index: 15;
+}
+
+.console-resizer:hover {
+  background-color: var(--color-medium);
 }
 
 .console-header {
@@ -613,7 +637,7 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 0 15px;
-  cursor: pointer;
+  cursor: default;
 }
 
 .console-tabs {

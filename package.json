@@ -1,0 +1,17 @@
+{
+  "name": "sql-practice-arena",
+  "version": "1.0.0",
+  "description": "SQL Practice Arena - LeetCode Style Offline Version",
+  "main": "app.js",
+  "scripts": {
+    "start": "node server.js",
+    "setup-offline": "node setup_offline.js"
+  },
+  "dependencies": {
+    "@fontsource/fira-code": "^5.0.0",
+    "@fontsource/inter": "^5.0.0",
+    "@fortawesome/fontawesome-free": "^6.4.0",
+    "monaco-editor": "0.39.0",
+    "sql.js": "1.8.0"
+  }
+}

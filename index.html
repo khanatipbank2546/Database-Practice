@@ -11,19 +11,51 @@
   <!-- Stylesheets -->
   <link rel="stylesheet" href="styles.css">
   
-  <!-- Google Fonts -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Google Fonts (Offline) -->
+  <link rel="stylesheet" href="libs/fonts/inter.css">
+  <link rel="stylesheet" href="libs/fonts/fira-code.css">
   
-  <!-- FontAwesome Icons -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- FontAwesome Icons (Offline) -->
+  <link rel="stylesheet" href="libs/fontawesome/css/all.min.css">
   
-  <!-- SQL.js WebAssembly Library -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+  <!-- SQL.js WebAssembly Library (Offline) -->
+  <script src="libs/sqljs/sql-wasm.js"></script>
 
-  <!-- Monaco Editor AMD Loader -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.39.0/min/vs/loader.min.js"></script>
+  <!-- Monaco Editor AMD Loader (Offline) -->
+  <script>
+    var nodeRequire = typeof window !== 'undefined' && window.require ? window.require : null;
+    var nodeModule = typeof window !== 'undefined' && window.module ? window.module : null;
+    var nodeExports = typeof window !== 'undefined' && window.exports ? window.exports : null;
+    
+    if (nodeRequire) {
+      window.require = undefined;
+      if (typeof global !== 'undefined') global.require = undefined;
+    }
+    if (nodeModule) {
+      window.module = undefined;
+      if (typeof global !== 'undefined') global.module = undefined;
+    }
+    if (nodeExports) {
+      window.exports = undefined;
+      if (typeof global !== 'undefined') global.exports = undefined;
+    }
+  </script>
+  <script src="libs/monaco/vs/loader.js"></script>
+  <script>
+    var amdRequire = window.require;
+    if (nodeRequire) {
+      window.require = nodeRequire;
+      if (typeof global !== 'undefined') global.require = nodeRequire;
+    }
+    if (nodeModule) {
+      window.module = nodeModule;
+      if (typeof global !== 'undefined') global.module = nodeModule;
+    }
+    if (nodeExports) {
+      window.exports = nodeExports;
+      if (typeof global !== 'undefined') global.exports = nodeExports;
+    }
+  </script>
 </head>
 <body>
 
@@ -84,6 +116,13 @@
         </span>
         <button class="btn btn-secondary" id="btnSwitchUser" style="padding: 4px 8px; font-size: 0.75rem; display: flex; align-items: center; gap: 4px;">
           <i class="fa-solid fa-arrow-right-from-bracket"></i> Switch User
+        </button>
+      </div>
+
+      <!-- Back to Launcher Button -->
+      <div style="border-left: 1px solid var(--border-color); padding-left: 15px;">
+        <button class="btn btn-secondary" id="btnBackToLauncher" onclick="backToLauncher()" style="padding: 4px 8px; font-size: 0.75rem; display: flex; align-items: center; gap: 4px;">
+          <i class="fa-solid fa-house"></i> Back to Launcher
         </button>
       </div>
     </div>
@@ -161,7 +200,7 @@
           </div>
 
           <!-- Docs Tab -->
-          <div class="tab-panel" id="tab-docs" style="height: 100%; padding: 0; overflow: hidden; display: flex; flex-direction: column;">
+          <div class="tab-panel" id="tab-docs" style="height: 100%; padding: 0; overflow: hidden;">
             <!-- Docs Tab Header (Search and Dialect selectors) -->
             <div class="docs-header" style="padding: 10px 15px; background: var(--bg-panel); border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; gap: 15px;">
               <div class="search-container" style="flex: 1;">
@@ -200,21 +239,7 @@
             </div>
             
             <div style="margin-top: 25px; display: none;" id="solutionBlock">
-              <div class="schema-section-title">
-                <i class="fa-solid fa-circle-check"></i> Dialect Solutions
-              </div>
-              <div class="solutions-wrapper">
-                <div>
-                  <div class="solution-dialect-title" id="solutionDialectLabel">SQLite Solution:</div>
-                  <pre class="solution-code-block" id="solutionCode">-- SELECT * FROM ...</pre>
-                </div>
-                <div>
-                  <div class="solution-dialect-title">Concept & Explanation:</div>
-                  <div class="solution-explanation" id="solutionExplanation">
-                    No explanation available.
-                  </div>
-                </div>
-              </div>
+              <div id="solutionsWrapper"></div>
             </div>
             
             <div id="hintPlaceholder" class="console-empty-state">
@@ -282,11 +307,14 @@
 
           <!-- Monaco Editor container instead of textarea -->
           <div class="editor-textarea-wrapper" style="padding: 0;">
-            <div id="monacoEditorContainer" style="width: 100%; height: 100%; min-height: 250px;"></div>
+            <div id="monacoEditorContainer" style="width: 100%; height: 100%; min-height: 80px;"></div>
           </div>
         </div>
 
-        <!-- Bottom Console (Collapsible) -->
+        <!-- Console Resizer -->
+        <div class="console-resizer" id="consoleResizer"></div>
+
+        <!-- Bottom Console -->
         <div class="console-container" id="consoleContainer">
           <div class="console-header" id="consoleHeader">
             <div class="console-tabs">
@@ -297,9 +325,6 @@
                 <i class="fa-solid fa-terminal"></i> Result
               </div>
             </div>
-            <button class="console-toggle-btn" id="consoleToggleBtn">
-              <i class="fa-solid fa-chevron-down"></i>
-            </button>
           </div>
 
           <div class="console-content">
@@ -367,46 +392,122 @@
         <i class="fa-solid fa-database"></i>
         <h2>SQL<span>Practice</span></h2>
       </div>
-      <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 20px; text-align: center;">
-        Select an existing profile or create a new username to save your progress.
-      </p>
       
-      <!-- Existing Profiles Select -->
-      <div class="form-group" id="existingProfilesGroup" style="display: none; margin-bottom: 20px; width: 100%;">
-        <label for="profileSelect" style="display: block; font-size: 0.8rem; color: var(--text-hint); margin-bottom: 6px; text-align: left;">
-          Select Existing User:
-        </label>
-        <select id="profileSelect" class="dialect-selector" style="width: 100%; height: 38px; margin-bottom: 10px;">
-          <!-- Options dynamically injected -->
-        </select>
-        <button class="btn btn-secondary" id="btnLoginExisting" style="width: 100%; justify-content: center; height: 38px;">
-          <i class="fa-solid fa-circle-play"></i> Login with Profile
-        </button>
-        <div style="text-align: center; margin: 15px 0; border-bottom: 1px solid var(--border-color); line-height: 0.1em; width: 100%;">
-          <span style="background: var(--bg-panel); padding: 0 10px; font-size: 0.75rem; color: var(--text-muted);">or</span>
+      <!-- Login Form View -->
+      <div id="loginFormView" style="display: flex; flex-direction: column; width: 100%;">
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 20px; text-align: center;">
+          Sign in to your local profile to load your progress.
+        </p>
+        
+        <div class="form-group" style="text-align: left; margin-bottom: 15px; width: 100%;">
+          <label for="loginUsername" style="display: block; font-size: 0.8rem; color: var(--text-hint); margin-bottom: 6px;">
+            Username:
+          </label>
+          <input type="text" id="loginUsername" placeholder="Enter your username" style="width: 100%; height: 38px; padding: 8px 12px; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-main); font-size: 0.85rem; outline: none; margin-bottom: 12px;">
+          
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <label for="loginPassword" style="font-size: 0.8rem; color: var(--text-hint);">
+              Password:
+            </label>
+            <a href="#" id="btnForgotPassword" style="font-size: 0.75rem; color: var(--color-medium); text-decoration: none; display: flex; align-items: center; gap: 4px;">
+              <i class="fa-solid fa-circle-question"></i> Forgot Password?
+            </a>
+          </div>
+          <div style="position: relative; width: 100%; margin-bottom: 15px;">
+            <input type="password" id="loginPassword" placeholder="Enter your password" style="width: 100%; height: 38px; padding: 8px 35px 8px 12px; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-main); font-size: 0.85rem; outline: none; margin-bottom: 0;">
+            <button type="button" id="toggleLoginPassword" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center;">
+              <i class="fa-solid fa-eye"></i>
+            </button>
+          </div>
+          
+          <button class="btn btn-accent" id="btnLoginSubmit" style="width: 100%; justify-content: center; height: 38px; margin-bottom: 15px;">
+            <i class="fa-solid fa-right-to-bracket"></i> Login
+          </button>
+          
+          <div style="text-align: center; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 15px;">
+            Don't have an account? <a href="#" id="linkToCreateAccount" style="color: var(--color-success); font-weight: 500; text-decoration: none;">Create Account</a>
+          </div>
         </div>
       </div>
 
-      <!-- Create Profile -->
-      <div class="form-group" style="text-align: left; margin-bottom: 10px; width: 100%;">
-        <label for="newUsername" style="display: block; font-size: 0.8rem; color: var(--text-hint); margin-bottom: 6px;">
-          Create New Username:
-        </label>
-        <input type="text" id="newUsername" placeholder="Enter username in English (e.g. Somchai)" style="width: 100%; height: 38px; padding: 8px 12px; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-main); font-size: 0.85rem; outline: none; margin-bottom: 12px;">
-        <button class="btn btn-accent" id="btnRegisterUser" style="width: 100%; justify-content: center; height: 38px; margin-bottom: 15px;">
-          <i class="fa-solid fa-user-plus"></i> Create & Login
-        </button>
+      <!-- Register Form View (Hidden by default) -->
+      <div id="registerFormView" style="display: none; flex-direction: column; width: 100%;">
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 20px; text-align: center;">
+          Create a new username and password to save your progress locally.
+        </p>
+        
+        <div class="form-group" style="text-align: left; margin-bottom: 15px; width: 100%;">
+          <label for="newUsername" style="display: block; font-size: 0.8rem; color: var(--text-hint); margin-bottom: 6px;">
+            Username:
+          </label>
+          <input type="text" id="newUsername" placeholder="Enter username in English (e.g. Somchai)" style="width: 100%; height: 38px; padding: 8px 12px; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-main); font-size: 0.85rem; outline: none; margin-bottom: 12px;">
+          
+          <label for="newPassword" style="display: block; font-size: 0.8rem; color: var(--text-hint); margin-bottom: 6px;">
+            Set Password:
+          </label>
+          <div style="position: relative; width: 100%; margin-bottom: 15px;">
+            <input type="password" id="newPassword" placeholder="Enter password (min 4 characters)" style="width: 100%; height: 38px; padding: 8px 35px 8px 12px; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-main); font-size: 0.85rem; outline: none; margin-bottom: 0;">
+            <button type="button" id="toggleNewPassword" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center;">
+              <i class="fa-solid fa-eye"></i>
+            </button>
+          </div>
+          
+          <button class="btn btn-accent" id="btnRegisterUser" style="width: 100%; justify-content: center; height: 38px; margin-bottom: 15px;">
+            <i class="fa-solid fa-user-plus"></i> Create & Login
+          </button>
+          
+          <div style="text-align: center; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 15px;">
+            Already have an account? <a href="#" id="linkToLogin" style="color: var(--color-medium); font-weight: 500; text-decoration: none;">Back to Login</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Social / Google Sign In -->
+      <div style="width: 100%;">
         <div style="text-align: center; margin: 10px 0 15px; border-bottom: 1px solid var(--border-color); line-height: 0.1em; width: 100%;">
           <span style="background: var(--bg-panel); padding: 0 10px; font-size: 0.75rem; color: var(--text-muted);">or</span>
         </div>
         <button class="btn btn-secondary" id="btnGoogleLogin" style="width: 100%; justify-content: center; height: 38px; background: white; color: #1c1c1c; border-color: #ddd; font-weight: 600; display: flex; align-items: center; gap: 8px; font-size: 0.85rem; transition: background-color 0.2s;">
-          <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" alt="Google Logo" style="width: 16px; height: 16px;"> Sign in with Google
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" style="flex-shrink: 0;">
+            <path fill="#EA4335" d="M12.24 10.285V14.4h6.887c-.648 2.41-2.519 4.114-5.136 4.114A5.53 5.53 0 0 1 8.4 13c0-3.076 2.485-5.514 5.59-5.514 1.423 0 2.7.53 3.67 1.39l3.14-3.14A9.9 9.9 0 0 0 13.99 3c-5.523 0-10 4.477-10 10s4.477 10 10 10c5.77 0 9.61-4.05 9.61-9.77a9.3 9.3 0 0 0-.17-1.945H12.24Z"/>
+            <path fill="#FBBC05" d="M3.99 13a9.92 9.92 0 0 0 .546 3.235l3.66-2.845A5.6 5.6 0 0 1 8.4 13c0-.47.06-.92.176-1.355L4.85 8.7A9.96 9.96 0 0 0 3.99 13Z"/>
+            <path fill="#4285F4" d="M8.2 13a5.55 5.55 0 0 1-.004-.847L4.54 9.308A9.9 9.9 0 0 0 3.99 13c0 .88.115 1.734.333 2.545l3.877-3.007V13Z"/>
+            <path fill="#34A853" d="M13.99 20c2.72 0 4.97-1.12 6.55-3.05l-3.32-2.736A5.5 5.5 0 0 1 13.99 15.5a5.53 5.53 0 0 1-5.59-5.514c0-.46.06-.9.176-1.328L4.85 5.813A9.9 9.9 0 0 0 3.99 13c0 5.523 4.477 10 10 10Z"/>
+          </svg>
+          Sign in with Google
         </button>
       </div>
     </div>
   </div>
+    </div>
+  </div>
 
   <!-- Scripts -->
+  <script>
+    function backToLauncher() {
+      if (typeof require !== 'undefined') {
+        try {
+          const { ipcRenderer } = require('electron');
+          ipcRenderer.send('go-to-launcher');
+          return;
+        } catch (e) {
+          console.error("IPC failed, using fallback", e);
+        }
+      }
+      window.location.href = '../launcher.html';
+    }
+
+    // Auto-focus window on mouse hover to prevent Electron focus loss issues
+    window.addEventListener('mouseenter', () => {
+      window.focus();
+      if (typeof require !== 'undefined') {
+        try {
+          const { ipcRenderer } = require('electron');
+          ipcRenderer.send('focus-window');
+        } catch (e) {}
+      }
+    });
+  </script>
   <script src="questions.js"></script>
   <script src="docs.js"></script>
   <script src="app.js"></script>

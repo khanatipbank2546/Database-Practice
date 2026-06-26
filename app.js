@@ -29,7 +29,8 @@
     playgroundDb: null,
     quizAnswers: {},
     quizSubmitted: false,
-    activeDocTopicId: 'intro'
+    activeDocTopicId: 'intro',
+    runResults: {}
   };
 
   // DOM Elements
@@ -53,9 +54,7 @@
     solutionsTabButton: document.getElementById('solutionsTabButton'),
     hintsContainer: document.getElementById('hintsContainer'),
     solutionBlock: document.getElementById('solutionBlock'),
-    solutionDialectLabel: document.getElementById('solutionDialectLabel'),
-    solutionCode: document.getElementById('solutionCode'),
-    solutionExplanation: document.getElementById('solutionExplanation'),
+    solutionsWrapper: document.getElementById('solutionsWrapper'),
     hintPlaceholder: document.getElementById('hintPlaceholder'),
     hintCountText: document.getElementById('hintCountText'),
     
@@ -72,8 +71,8 @@
     
     // Console
     consoleContainer: document.getElementById('consoleContainer'),
+    consoleResizer: document.getElementById('consoleResizer'),
     consoleHeader: document.getElementById('consoleHeader'),
-    consoleToggleBtn: document.getElementById('consoleToggleBtn'),
     resultTabButton: document.getElementById('resultTabButton'),
     testcaseWrapper: document.getElementById('testcaseWrapper'),
     resultOutputContainer: document.getElementById('resultOutputContainer'),
@@ -91,11 +90,8 @@
 
     // Login Overlay Elements
     loginOverlay: document.getElementById('loginOverlay'),
-    profileSelect: document.getElementById('profileSelect'),
     newUsername: document.getElementById('newUsername'),
-    btnLoginExisting: document.getElementById('btnLoginExisting'),
     btnRegisterUser: document.getElementById('btnRegisterUser'),
-    existingProfilesGroup: document.getElementById('existingProfilesGroup'),
     headerUserName: document.getElementById('headerUserName'),
     btnSwitchUser: document.getElementById('btnSwitchUser'),
     descriptionTestcases: document.getElementById('descriptionTestcases')
@@ -106,16 +102,33 @@
     loadUserList();
     setupEventListeners();
     setupSplitResizer();
+    setupConsoleResizer();
     initializeSqlJsEngine();
     initializeMonacoEditor();
     
     // Initialize W3Schools docs sidebar
     renderDocsSidebar();
+
+    // Set initial layout symmetry on startup
+    setTimeout(() => {
+      const rightPaneHeight = el.rightPane.offsetHeight;
+      if (rightPaneHeight > 0) {
+        const targetHeight = Math.max(220, Math.floor(rightPaneHeight * 0.4));
+        el.consoleContainer.style.height = `${targetHeight}px`;
+        if (state.editorInstance) {
+          state.editorInstance.layout();
+        }
+      }
+    }, 100);
   }
 
   function initializeMonacoEditor() {
-    require.config({ paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.39.0/min/vs' } });
-    require(['vs/editor/editor.main'], function() {
+    const loader = (typeof amdRequire !== 'undefined') ? amdRequire : require;
+    loader.config({ 
+      paths: { vs: 'libs/monaco/vs' },
+      preferScriptTags: true
+    });
+    loader(['vs/editor/editor.main'], function() {
       // Register custom autocomplete provider for SQL
       monaco.languages.registerCompletionItemProvider('sql', {
         provideCompletionItems: function(model, position) {
@@ -283,20 +296,141 @@
         evaluateQuery(true); // Trigger Submit
       });
 
+      // Save user query code to localStorage on change
+      state.editorInstance.onDidChangeModelContent(function() {
+        if (state.activePlayground) {
+          const userCode = state.editorInstance.getValue();
+          const playgroundKey = `sql_query_${state.activeUser}_playground_${state.activePlayground}`;
+          localStorage.setItem(playgroundKey, userCode);
+          return;
+        }
+        if (state.activeUser && state.activeDifficulty && state.activeQuestionId) {
+          const userCode = state.editorInstance.getValue();
+          const queryKey = `sql_query_${state.activeUser}_${state.activeDifficulty}_${state.activeQuestionId}`;
+          localStorage.setItem(queryKey, userCode);
+        }
+      });
+
       console.log("Monaco Editor initialized successfully.");
 
       // Check active user profile session after Monaco is ready
       const savedActiveUser = localStorage.getItem('sql_practice_active_user');
       if (savedActiveUser) {
-        loginAsUser(savedActiveUser);
+        loginAsUserDirectly(savedActiveUser);
       } else {
         showLoginModal();
       }
     });
   }
 
+  // Pure JS SHA-256 implementation (Runs successfully in insecure contexts, file://, and LAN IP addresses)
+  function sha256(ascii) {
+    function rightRotate(value, amount) {
+      return (value >>> amount) | (value << (32 - amount));
+    }
+    
+    const mathPow = Math.pow;
+    const maxWord = mathPow(2, 32);
+    const lengthProperty = 'length';
+    let i, j;
+    let result = '';
+    const words = [];
+    const asciiLength = ascii[lengthProperty];
+    
+    const hash = sha256.h = sha256.h || [];
+    const k = sha256.k = sha256.k || [];
+    let primeCounter = k[lengthProperty];
+
+    const isPrime = (n) => {
+      for (let factor = 2; factor * factor <= n; factor++) {
+        if (n % factor === 0) return false;
+      }
+      return true;
+    };
+
+    if (!primeCounter) {
+      let candidate = 2;
+      while (primeCounter < 64) {
+        if (isPrime(candidate)) {
+          const frac = mathPow(candidate, .5);
+          hash[primeCounter] = (frac - Math.floor(frac)) * maxWord | 0;
+          const cube = mathPow(candidate, 1 / 3);
+          k[primeCounter] = (cube - Math.floor(cube)) * maxWord | 0;
+          primeCounter++;
+        }
+        candidate++;
+      }
+    }
+    
+    const h = [...hash];
+    const wordsLength = ((asciiLength + 8) >> 6) + 1;
+    for (i = 0; i < wordsLength * 16; i++) {
+      words[i] = 0;
+    }
+    for (i = 0; i < asciiLength; i++) {
+      words[i >> 2] |= ascii.charCodeAt(i) << (24 - (i % 4) * 8);
+    }
+    words[asciiLength >> 2] |= 0x80 << (24 - (asciiLength % 4) * 8);
+    words[wordsLength * 16 - 1] = asciiLength * 8;
+    
+    for (i = 0; i < words[lengthProperty]; i += 16) {
+      const w = words.slice(i, i + 16);
+      const hOld = [...h];
+      
+      for (j = 0; j < 64; j++) {
+        if (j >= 16) {
+          const w15 = w[j - 15];
+          const s0 = rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3);
+          const w2 = w[j - 2];
+          const s1 = rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10);
+          w[j] = (w[j - 16] + s0 + w[j - 7] + s1) | 0;
+        }
+        
+        const s1 = rightRotate(h[4], 6) ^ rightRotate(h[4], 11) ^ rightRotate(h[4], 25);
+        const ch = (h[4] & h[5]) ^ (~h[4] & h[6]);
+        const temp1 = (h[7] + s1 + ch + k[j] + (w[j] || 0)) | 0;
+        const s0 = rightRotate(h[0], 2) ^ rightRotate(h[0], 13) ^ rightRotate(h[0], 22);
+        const maj = (h[0] & h[1]) ^ (h[0] & h[2]) ^ (h[1] & h[2]);
+        const temp2 = (s0 + maj) | 0;
+        
+        h[7] = h[6];
+        h[6] = h[5];
+        h[5] = h[4];
+        h[4] = (h[3] + temp1) | 0;
+        h[3] = h[2];
+        h[2] = h[1];
+        h[1] = h[0];
+        h[0] = (temp1 + temp2) | 0;
+      }
+      
+      for (j = 0; j < 8; j++) {
+        h[j] = (h[j] + hOld[j]) | 0;
+      }
+    }
+    
+    for (i = 0; i < 8; i++) {
+      const val = h[i] >>> 0;
+      result += val.toString(16).padStart(8, '0');
+    }
+    
+    return result;
+  }
+
+  // Secure password hashing helper utilizing custom SHA-256
+  async function hashPassword(password) {
+    if (!password) return "";
+    return sha256(password);
+  }
+
   // Load User List from localStorage
   function loadUserList() {
+    // Force a reset of old user list to start fresh with strict passwords (V3)
+    if (localStorage.getItem('sql_practice_reset_v3') !== 'true') {
+      localStorage.removeItem('sql_practice_users');
+      localStorage.removeItem('sql_practice_active_user');
+      localStorage.setItem('sql_practice_reset_v3', 'true');
+    }
+
     const savedUsers = localStorage.getItem('sql_practice_users');
     if (savedUsers) {
       try {
@@ -312,35 +446,29 @@
   // Show login overlay modal
   function showLoginModal() {
     el.loginOverlay.style.display = "flex";
-    el.newUsername.value = "";
+    document.getElementById('loginFormView').style.display = "flex";
+    document.getElementById('registerFormView').style.display = "none";
     
-    if (state.userList.length > 0) {
-      el.existingProfilesGroup.style.display = "block";
-      el.profileSelect.innerHTML = "";
-      state.userList.forEach(user => {
-        const opt = document.createElement('option');
-        opt.value = user;
-        opt.textContent = user;
-        el.profileSelect.appendChild(opt);
-      });
-    } else {
-      el.existingProfilesGroup.style.display = "none";
-    }
+    document.getElementById('loginUsername').value = "";
+    document.getElementById('loginPassword').value = "";
+    el.newUsername.value = "";
+    document.getElementById('newPassword').value = "";
+
+    // Auto focus the input field to prevent window focus loss issues in Electron
+    setTimeout(() => {
+      window.focus();
+      const loginUser = document.getElementById('loginUsername');
+      if (loginUser) loginUser.focus();
+    }, 100);
   }
 
-  // Login action
-  function loginAsUser(username) {
+  // Direct login action (bypasses password checks, e.g. for restored sessions or post-auth)
+  function loginAsUserDirectly(username) {
     username = username.trim();
     if (!username) return;
     
     state.activeUser = username;
     localStorage.setItem('sql_practice_active_user', username);
-    
-    // Add username to user list if not exists
-    if (!state.userList.includes(username)) {
-      state.userList.push(username);
-      localStorage.setItem('sql_practice_users', JSON.stringify(state.userList));
-    }
     
     el.headerUserName.textContent = username;
     el.loginOverlay.style.display = "none";
@@ -364,7 +492,7 @@
   // Load SQL.js WebAssembly
   function initializeSqlJsEngine() {
     const config = {
-      locateFile: filename => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/${filename}`
+      locateFile: filename => `libs/sqljs/${filename}`
     };
     
     initSqlJs(config).then(function(SQL) {
@@ -444,22 +572,132 @@
     el.btnSwitchUser.addEventListener('click', switchUser);
 
     // Profile Login buttons
-    el.btnLoginExisting.addEventListener('click', function() {
-      const selectedUser = el.profileSelect.value;
-      if (selectedUser) {
-        loginAsUser(selectedUser);
-      }
-    });
+    const btnLoginSubmit = document.getElementById('btnLoginSubmit');
+    if (btnLoginSubmit) {
+      btnLoginSubmit.addEventListener('click', async function() {
+        const username = document.getElementById('loginUsername').value.trim();
+        const enteredPassword = document.getElementById('loginPassword').value;
+        if (!username) {
+          alert("Please enter your username.");
+          return;
+        }
+        if (!enteredPassword) {
+          alert("Please enter your password.");
+          return;
+        }
+        
+        const userObj = state.userList.find(u => u.username.toLowerCase() === username.toLowerCase());
+        if (!userObj) {
+          alert("Username not found. Please register or check your spelling.");
+          return;
+        }
+        
+        const enteredHash = await hashPassword(enteredPassword);
+        if (userObj.passwordHash !== enteredHash) {
+          alert("Incorrect password. Please try again.");
+          return;
+        }
+        
+        loginAsUserDirectly(userObj.username);
+      });
+    }
 
-    el.btnRegisterUser.addEventListener('click', function() {
+    el.btnRegisterUser.addEventListener('click', async function() {
       const inputName = el.newUsername.value.trim();
       const cleanName = inputName.replace(/[^a-zA-Z0-9_]/g, ''); // alphanumeric and underscore
+      const enteredPassword = document.getElementById('newPassword').value;
+      
       if (!cleanName || cleanName.length < 2 || cleanName.length > 15) {
         alert("Please enter a username in English (A-Z, 0-9, or _) with length 2-15 characters.");
         return;
       }
-      loginAsUser(cleanName);
+      
+      if (state.userList.some(u => u.username.toLowerCase() === cleanName.toLowerCase())) {
+        alert("This username already exists. Please choose a different name or login as an existing user.");
+        return;
+      }
+      
+      if (!enteredPassword || enteredPassword.length < 4) {
+        alert("Please enter a password with at least 4 characters.");
+        return;
+      }
+      
+      const pwdHash = await hashPassword(enteredPassword);
+      
+      state.userList.push({ username: cleanName, passwordHash: pwdHash });
+      localStorage.setItem('sql_practice_users', JSON.stringify(state.userList));
+      
+      loginAsUserDirectly(cleanName);
     });
+
+    // Form View Toggling Event Listeners
+    const linkToCreateAccount = document.getElementById('linkToCreateAccount');
+    if (linkToCreateAccount) {
+      linkToCreateAccount.addEventListener('click', function(e) {
+        e.preventDefault();
+        document.getElementById('loginFormView').style.display = "none";
+        document.getElementById('registerFormView').style.display = "flex";
+        setTimeout(() => {
+          if (el.newUsername) el.newUsername.focus();
+        }, 50);
+      });
+    }
+
+    const linkToLogin = document.getElementById('linkToLogin');
+    if (linkToLogin) {
+      linkToLogin.addEventListener('click', function(e) {
+        e.preventDefault();
+        document.getElementById('registerFormView').style.display = "none";
+        document.getElementById('loginFormView').style.display = "flex";
+        setTimeout(() => {
+          const loginUser = document.getElementById('loginUsername');
+          if (loginUser) loginUser.focus();
+        }, 50);
+      });
+    }
+
+    const btnForgotPassword = document.getElementById('btnForgotPassword');
+    if (btnForgotPassword) {
+      btnForgotPassword.addEventListener('click', function(e) {
+        e.preventDefault();
+        alert("เนื่องจากแอปพลิการทำงานนี้เป็นระบบออฟไลน์ 100% และบันทึกข้อมูลไว้บนบราวเซอร์ในเครื่องของคุณเท่านั้น\n\nหากลืมรหัสผ่าน กรุณาทำการล้างแคชบราวเซอร์ (Clear Local Storage) เพื่อลงทะเบียนเข้าใช้ใหม่ครับ");
+      });
+    }
+
+    // Toggle password visibility
+    const toggleLoginPassword = document.getElementById('toggleLoginPassword');
+    if (toggleLoginPassword) {
+      toggleLoginPassword.addEventListener('click', function() {
+        const pwdInput = document.getElementById('loginPassword');
+        const icon = this.querySelector('i');
+        if (pwdInput.type === 'password') {
+          pwdInput.type = 'text';
+          icon.classList.remove('fa-eye');
+          icon.classList.add('fa-eye-slash');
+        } else {
+          pwdInput.type = 'password';
+          icon.classList.remove('fa-eye-slash');
+          icon.classList.add('fa-eye');
+        }
+      });
+    }
+
+    const toggleNewPassword = document.getElementById('toggleNewPassword');
+    if (toggleNewPassword) {
+      toggleNewPassword.addEventListener('click', function() {
+        const pwdInput = document.getElementById('newPassword');
+        const icon = this.querySelector('i');
+        if (pwdInput.type === 'password') {
+          pwdInput.type = 'text';
+          icon.classList.remove('fa-eye');
+          icon.classList.add('fa-eye-slash');
+        } else {
+          pwdInput.type = 'password';
+          icon.classList.remove('fa-eye-slash');
+          icon.classList.add('fa-eye');
+        }
+      });
+    }
 
     // Difficulty select change
     el.difficultySelect.addEventListener('change', function(e) {
@@ -516,17 +754,7 @@
         const panels = document.querySelectorAll('.console-content .console-panel');
         panels.forEach(p => p.classList.remove('active'));
         document.getElementById(targetId).classList.add('active');
-        
-        // Expand console if it was collapsed
-        if (state.isConsoleCollapsed) {
-          toggleConsole(false);
-        }
       });
-    });
-
-    // Console Toggle Header Click
-    el.consoleHeader.addEventListener('click', function() {
-      toggleConsole(!state.isConsoleCollapsed);
     });
 
     // Button actions
@@ -609,8 +837,10 @@
     document.addEventListener('mousemove', function(e) {
       if (!isDragging) return;
       
-      const containerWidth = document.querySelector('.main-content').offsetWidth;
-      const leftPaneWidth = e.clientX - el.splitResizer.offsetWidth / 2;
+      const mainContent = document.querySelector('.main-content');
+      const containerWidth = mainContent.offsetWidth;
+      const containerLeft = mainContent.getBoundingClientRect().left;
+      const leftPaneWidth = e.clientX - containerLeft - el.splitResizer.offsetWidth / 2;
       
       if (leftPaneWidth > 200 && leftPaneWidth < containerWidth - 200) {
         const percentage = (leftPaneWidth / containerWidth) * 100;
@@ -628,16 +858,50 @@
     });
   }
 
-  // Toggle bottom console panel
-  function toggleConsole(collapseState) {
-    state.isConsoleCollapsed = collapseState;
-    if (collapseState) {
-      el.consoleContainer.classList.add('collapsed');
-      el.consoleToggleBtn.innerHTML = '<i class="fa-solid fa-chevron-up"></i>';
-    } else {
-      el.consoleContainer.classList.remove('collapsed');
-      el.consoleToggleBtn.innerHTML = '<i class="fa-solid fa-chevron-down"></i>';
-    }
+  // Setup Resizable Bottom Console
+  function setupConsoleResizer() {
+    let isDraggingConsole = false;
+    let startY = 0;
+    let startHeight = 0;
+
+    el.consoleResizer.addEventListener('mousedown', function(e) {
+      isDraggingConsole = true;
+      startY = e.clientY;
+      startHeight = el.consoleContainer.offsetHeight;
+
+      el.consoleContainer.classList.add('dragging');
+      document.body.style.cursor = 'row-resize';
+      document.body.style.userSelect = 'none';
+    });
+
+    document.addEventListener('mousemove', function(e) {
+      if (!isDraggingConsole) return;
+      
+      const rightPaneHeight = el.rightPane.offsetHeight;
+      const deltaY = e.clientY - startY;
+      let consoleHeight = startHeight - deltaY;
+      
+      // Clamp height between 150px (to keep header and tabs visible) and rightPaneHeight - 100px
+      const minHeight = 150;
+      const maxHeight = rightPaneHeight - 100;
+      if (consoleHeight < minHeight) consoleHeight = minHeight;
+      if (consoleHeight > maxHeight) consoleHeight = maxHeight;
+
+      el.consoleContainer.style.height = `${consoleHeight}px`;
+      
+      if (state.editorInstance) {
+        state.editorInstance.layout();
+      }
+    });
+
+    document.addEventListener('mouseup', function() {
+      if (isDraggingConsole) {
+        isDraggingConsole = false;
+        el.consoleContainer.classList.remove('dragging');
+        document.body.style.cursor = 'default';
+        document.body.style.userSelect = 'auto';
+      }
+    });
   }
 
   // Render Sidebar Question List
@@ -700,6 +964,7 @@
 
     state.activeQuestionId = id;
     state.hintsRevealed = 0;
+    state.runResults = {};
     
     const q = SQLPracticeQuestions.getQuestion(state.activeDifficulty, id);
     if (!q) return;
@@ -723,9 +988,16 @@
       }
     }
     
+    // Check if there is a saved query in localStorage
+    let savedQuery = null;
+    if (state.activeUser) {
+      const queryKey = `sql_query_${state.activeUser}_${state.activeDifficulty}_${id}`;
+      savedQuery = localStorage.getItem(queryKey);
+    }
+
     // Set Monaco Editor content if it exists
     if (state.editorInstance) {
-      state.editorInstance.setValue(templateSQL);
+      state.editorInstance.setValue(savedQuery !== null ? savedQuery : templateSQL);
     }
 
     // Render database schemas
@@ -740,8 +1012,6 @@
     // Render submission history
     renderSubmissions();
     
-    // Auto collapse console on new question
-    toggleConsole(true);
     // Switch left tabs back to Description
     document.querySelector('.pane-tab[data-tab="tab-description"]').click();
   }
@@ -800,10 +1070,122 @@
     });
   }
 
+  // Helper to dynamically generate 10 testcases from the default inserts
+  function generateTestcases(q) {
+    const testcases = [];
+    const defaultInserts = q.inserts || [];
+    
+    // 1. Default Data (Original)
+    testcases.push({
+      id: 1,
+      name: "Default Dataset",
+      inserts: defaultInserts
+    });
+
+    // 2. Empty dataset
+    testcases.push({
+      id: 2,
+      name: "Empty Dataset (Edge Case)",
+      inserts: []
+    });
+
+    // 3. Single Row
+    testcases.push({
+      id: 3,
+      name: "Single Row Dataset",
+      inserts: defaultInserts.slice(0, 1)
+    });
+
+    // 4. Expanded Dataset (Double Size)
+    const doubleInserts = [...defaultInserts];
+    defaultInserts.forEach(ins => {
+      const match = ins.match(/(VALUES\s*\(\s*)(\d+)(.*)/i);
+      if (match) {
+        const originalId = parseInt(match[2]);
+        const newId = originalId + 100;
+        const newIns = ins.replace(/(VALUES\s*\(\s*)(\d+)(.*)/i, `$1${newId}$3`);
+        doubleInserts.push(newIns);
+      }
+    });
+    testcases.push({
+      id: 4,
+      name: "Expanded Dataset (Double Size)",
+      inserts: doubleInserts
+    });
+
+    // 5. Capitalized Text Fields
+    const scrambledInserts = defaultInserts.map(ins => {
+      return ins.replace(/'([^']+)'/g, (m, p1) => "'" + p1.toUpperCase() + "'");
+    });
+    testcases.push({
+      id: 5,
+      name: "Capitalized Text Fields",
+      inserts: scrambledInserts
+    });
+
+    // 6. Scaled Numeric Values (* 1.5)
+    const adjustedInserts = defaultInserts.map(ins => {
+      return ins.replace(/([0-9]+\.[0-9]+|[0-9]+)/g, (m) => {
+        const num = parseFloat(m);
+        if (num > 0 && num < 1000 && !ins.includes(`VALUES (${m}`) && !ins.match(new RegExp(`VALUES\\s*\\(\\s*${m}`))) {
+          return (num * 1.5).toFixed(2);
+        }
+        return m;
+      });
+    });
+    testcases.push({
+      id: 6,
+      name: "Scaled Numeric Values (* 1.5)",
+      inserts: adjustedInserts
+    });
+
+    // 7. Shuffled Rows
+    const shuffledInserts = [...defaultInserts];
+    for (let i = shuffledInserts.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffledInserts[i], shuffledInserts[j]] = [shuffledInserts[j], shuffledInserts[i]];
+    }
+    testcases.push({
+      id: 7,
+      name: "Shuffled Rows",
+      inserts: shuffledInserts
+    });
+
+    // 8. First Half of Rows
+    testcases.push({
+      id: 8,
+      name: "First Half of Rows",
+      inserts: defaultInserts.slice(0, Math.ceil(defaultInserts.length / 2))
+    });
+
+    // 9. Zero & NULL Edge Cases
+    const nullifiedInserts = defaultInserts.map((ins, index) => {
+      if (index % 2 === 0) {
+        return ins.replace(/,\s*'[^']*'/g, ", NULL").replace(/,\s*\d+/g, ", 0");
+      }
+      return ins;
+    });
+    testcases.push({
+      id: 9,
+      name: "Zero & NULL Edge Cases",
+      inserts: nullifiedInserts
+    });
+
+    // 10. Reversed Rows Order
+    const reversedInserts = [...defaultInserts].reverse();
+    testcases.push({
+      id: 10,
+      name: "Reversed Rows Order",
+      inserts: reversedInserts
+    });
+
+    return testcases;
+  }
+
   // Render inputs testcase
   function renderTestcase() {
     el.testcaseWrapper.innerHTML = "";
-    el.descriptionTestcases.innerHTML = "";
+    
     if (!state.SQL) {
       el.testcaseWrapper.innerHTML = `<div class="console-empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> Loading database engine...</p></div>`;
       el.descriptionTestcases.innerHTML = `<div class="console-empty-state"><p><i class="fa-solid fa-spinner fa-spin"></i> Loading question databases...</p></div>`;
@@ -813,39 +1195,261 @@
     const q = SQLPracticeQuestions.getQuestion(state.activeDifficulty, state.activeQuestionId);
     if (!q) return;
 
+    // Cache or generate 10 testcases
+    const questionKey = `${state.activeDifficulty}_${state.activeQuestionId}`;
+    if (!state.currentTestcases || state.currentTestcaseQuestionKey !== questionKey) {
+      state.currentTestcases = generateTestcases(q);
+      state.currentTestcaseQuestionKey = questionKey;
+      state.activeTestcaseId = 1; // Default to first testcase
+    }
+
+    // 1. Render testcase selector tabs at the top of Testcase pane
+    const tabsContainer = document.createElement('div');
+    tabsContainer.className = "testcase-tabs-container";
+    tabsContainer.style.display = "flex";
+    tabsContainer.style.gap = "6px";
+    tabsContainer.style.marginBottom = "12px";
+    tabsContainer.style.borderBottom = "1px solid var(--border-color)";
+    tabsContainer.style.paddingBottom = "8px";
+    tabsContainer.style.overflowX = "auto";
+    tabsContainer.style.scrollbarWidth = "none"; // Hide scrollbar for clean layout
+    
+    state.currentTestcases.forEach(tc => {
+      const tab = document.createElement('button');
+      tab.className = `testcase-tab-btn ${tc.id === state.activeTestcaseId ? 'active' : ''}`;
+      tab.textContent = `Case ${tc.id}`;
+      tab.style.padding = "5px 10px";
+      tab.style.fontSize = "0.75rem";
+      tab.style.fontWeight = "600";
+      tab.style.borderRadius = "4px";
+      tab.style.cursor = "pointer";
+      tab.style.transition = "all 0.15s";
+
+      const runRes = state.runResults && state.runResults[tc.id];
+      if (runRes) {
+        if (runRes.correct) {
+          tab.style.border = "1px solid var(--color-success)";
+          tab.style.background = tc.id === state.activeTestcaseId ? "rgba(46, 204, 113, 0.25)" : "rgba(46, 204, 113, 0.1)";
+          tab.style.color = "var(--color-success)";
+        } else {
+          tab.style.border = "1px solid var(--color-error)";
+          tab.style.background = tc.id === state.activeTestcaseId ? "rgba(231, 76, 60, 0.25)" : "rgba(231, 76, 60, 0.1)";
+          tab.style.color = "var(--color-error)";
+        }
+      } else {
+        tab.style.border = tc.id === state.activeTestcaseId ? "1px solid var(--color-medium)" : "1px solid var(--border-color)";
+        tab.style.background = tc.id === state.activeTestcaseId ? "rgba(255, 161, 22, 0.15)" : "rgba(255,255,255,0.02)";
+        tab.style.color = tc.id === state.activeTestcaseId ? "var(--color-medium)" : "var(--text-muted)";
+      }
+      
+      tab.addEventListener('mouseenter', () => {
+        if (tc.id !== state.activeTestcaseId) {
+          if (runRes) {
+            tab.style.background = runRes.correct ? "rgba(46, 204, 113, 0.2)" : "rgba(231, 76, 60, 0.2)";
+          } else {
+            tab.style.background = "rgba(255,255,255,0.08)";
+          }
+        }
+      });
+      tab.addEventListener('mouseleave', () => {
+        if (tc.id !== state.activeTestcaseId) {
+          if (runRes) {
+            tab.style.background = runRes.correct ? "rgba(46, 204, 113, 0.1)" : "rgba(231, 76, 60, 0.1)";
+          } else {
+            tab.style.background = "rgba(255,255,255,0.02)";
+          }
+        }
+      });
+      
+      tab.addEventListener('click', () => {
+        state.activeTestcaseId = tc.id;
+        renderTestcase();
+      });
+      tabsContainer.appendChild(tab);
+    });
+
+    el.testcaseWrapper.appendChild(tabsContainer);
+
+    // 2. Render tables for the active testcase inside the console
+    const activeTc = state.currentTestcases.find(tc => tc.id === state.activeTestcaseId);
+    if (!activeTc) return;
+
+    // Display Testcase Name
+    const tcTitle = document.createElement('div');
+    tcTitle.className = "testcase-info-header";
+    tcTitle.style.fontSize = "0.82rem";
+    tcTitle.style.color = "var(--text-hint)";
+    tcTitle.style.marginBottom = "10px";
+    tcTitle.style.fontWeight = "600";
+    tcTitle.innerHTML = `<i class="fa-solid fa-flask" style="color: var(--color-medium); margin-right: 4px;"></i> Testcase ${activeTc.id}: <span style="color: var(--text-main); font-weight: normal;">${activeTc.name}</span>`;
+    el.testcaseWrapper.appendChild(tcTitle);
+
     try {
-      // Create a temporary database to read the sample seed records and run the expected output
       const tempDb = new state.SQL.Database();
       registerCustomFunctions(tempDb);
       q.schemas.forEach(sql => tempDb.run(sql));
-      q.inserts.forEach(sql => tempDb.run(sql));
+      activeTc.inserts.forEach(sql => tempDb.run(sql));
 
-      // 1. Render Sample Data tables
       q.schemas.forEach(schemaSql => {
         const tableMatch = schemaSql.match(/CREATE TABLE (\w+)/i);
         if (!tableMatch) return;
         const tableName = tableMatch[1];
 
-        // Fetch sample rows
         const res = tempDb.exec(`SELECT * FROM ${tableName}`);
-        if (res.length === 0) return;
+        const tableWrapper = document.createElement('div');
+        tableWrapper.className = "sample-data-container";
+        
+        let headerRow = "";
+        let bodyRows = "";
 
-        const columns = res[0].columns;
-        const values = res[0].values;
+        if (res.length > 0) {
+          const columns = res[0].columns;
+          const values = res[0].values;
+          headerRow = columns.map(c => `<th>${c}</th>`).join('');
+          bodyRows = values.map(row => {
+            return `<tr>${row.map(val => `<td>${val === null ? 'NULL' : val}</td>`).join('')}</tr>`;
+          }).join('');
+        } else {
+          // Empty table fallback headers
+          const columnsMatch = schemaSql.match(/\(([^)]+)\)/);
+          let columns = [];
+          if (columnsMatch) {
+            columns = columnsMatch[1].split(',').map(c => c.trim().split(/\s+/)[0]);
+          }
+          headerRow = columns.map(c => `<th>${c}</th>`).join('');
+          bodyRows = `<tr><td colspan="${columns.length}" style="text-align: center; color: var(--text-muted); font-style: italic; padding: 12px;">(Table is empty)</td></tr>`;
+        }
 
-        // Render function helper
-        function makeTableWrapper(isForDescription = false) {
-          const tableWrapper = document.createElement('div');
-          tableWrapper.className = "sample-data-container";
-          tableWrapper.style.margin = isForDescription ? "0" : "";
+        tableWrapper.innerHTML = `
+          <div class="sample-data-title"><i class="fa-solid fa-table"></i> Sample Data: <strong>${tableName}</strong></div>
+          <div class="sample-table-wrapper">
+            <table class="sample-table">
+              <thead>
+                <tr>${headerRow}</tr>
+              </thead>
+              <tbody>
+                ${bodyRows}
+              </tbody>
+            </table>
+          </div>
+        `;
+        el.testcaseWrapper.appendChild(tableWrapper);
+      });
+
+      // Render the run result comparison for the active testcase if it has run
+      const activeTcResults = state.runResults && state.runResults[activeTc.id];
+      if (activeTcResults) {
+        const resultDivider = document.createElement('div');
+        resultDivider.style.margin = "20px 0 15px 0";
+        resultDivider.style.borderTop = "1px dashed var(--border-color)";
+        el.testcaseWrapper.appendChild(resultDivider);
+
+        const resultTitle = document.createElement('div');
+        resultTitle.className = "schema-section-title";
+        resultTitle.style.color = activeTcResults.correct ? "var(--color-success)" : "var(--color-error)";
+        resultTitle.style.marginBottom = "15px";
+        resultTitle.innerHTML = activeTcResults.correct 
+          ? `<i class="fa-solid fa-circle-check"></i> Run Result: Correct`
+          : `<i class="fa-solid fa-triangle-exclamation"></i> Run Result: ${activeTcResults.executionError ? 'Runtime Error' : 'Wrong Answer'}`;
+        el.testcaseWrapper.appendChild(resultTitle);
+
+        if (activeTcResults.executionError) {
+          const errBox = document.createElement('div');
+          errBox.className = "error-output-box";
+          errBox.textContent = activeTcResults.executionError;
+          el.testcaseWrapper.appendChild(errBox);
+        } else {
+          const comparisonGrid = document.createElement('div');
+          comparisonGrid.className = "comparison-grid";
+          
+          let userHeaders = "";
+          let userBody = "";
+          if (activeTcResults.userColumns && Array.isArray(activeTcResults.userColumns)) {
+            userHeaders = activeTcResults.userColumns.map(c => `<th>${c}</th>`).join('');
+          }
+          if (activeTcResults.userRows && Array.isArray(activeTcResults.userRows)) {
+            userBody = activeTcResults.userRows.map(row => {
+              return `<tr>${row.map(val => `<td>${val === null ? 'NULL' : val}</td>`).join('')}</tr>`;
+            }).join('');
+          }
+
+          let expHeaders = "";
+          let expBody = "";
+          if (activeTcResults.expectedColumns && Array.isArray(activeTcResults.expectedColumns)) {
+            expHeaders = activeTcResults.expectedColumns.map(c => `<th>${c}</th>`).join('');
+          }
+          if (activeTcResults.expectedRows && Array.isArray(activeTcResults.expectedRows)) {
+            expBody = activeTcResults.expectedRows.map(row => {
+              return `<tr>${row.map(val => `<td>${val === null ? 'NULL' : val}</td>`).join('')}</tr>`;
+            }).join('');
+          }
+
+          comparisonGrid.innerHTML = `
+            <div>
+              <div class="comparison-column-title" style="color: ${activeTcResults.correct ? 'var(--color-success)' : 'var(--color-error)'}; font-size: 0.85rem; font-weight: 600; margin-bottom: 8px;">Your Output:</div>
+              <div class="db-output-table-wrapper" style="max-height: 250px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 4px;">
+                <table class="db-output-table" style="width: 100%; border-collapse: collapse; font-size: 0.8rem;">
+                  <thead><tr style="background: rgba(255,255,255,0.02); text-align: left; border-bottom: 1px solid var(--border-color);">${userHeaders}</tr></thead>
+                  <tbody>${userBody}</tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <div class="comparison-column-title" style="font-size: 0.85rem; font-weight: 600; margin-bottom: 8px;">Expected Output:</div>
+              <div class="db-output-table-wrapper" style="max-height: 250px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 4px;">
+                <table class="db-output-table" style="width: 100%; border-collapse: collapse; font-size: 0.8rem;">
+                  <thead><tr style="background: rgba(255,255,255,0.02); text-align: left; border-bottom: 1px solid var(--border-color);">${expHeaders}</tr></thead>
+                  <tbody>${expBody}</tbody>
+                </table>
+              </div>
+            </div>
+          `;
+          el.testcaseWrapper.appendChild(comparisonGrid);
+
+          if (activeTcResults.reason) {
+            const reasonBox = document.createElement('div');
+            reasonBox.style.marginTop = "10px";
+            reasonBox.style.fontSize = "0.8rem";
+            reasonBox.style.color = "var(--color-error)";
+            reasonBox.style.fontWeight = "500";
+            reasonBox.textContent = activeTcResults.reason;
+            el.testcaseWrapper.appendChild(reasonBox);
+          }
+        }
+      }
+
+      // 3. Render Sample Data tables & Expected Output inside el.descriptionTestcases (Always show Case 1 for description)
+      if (el.descriptionTestcases.children.length === 0) {
+        el.descriptionTestcases.innerHTML = "";
+        
+        // Use default database (Case 1)
+        const descDb = new state.SQL.Database();
+        registerCustomFunctions(descDb);
+        q.schemas.forEach(sql => descDb.run(sql));
+        q.inserts.forEach(sql => descDb.run(sql));
+
+        q.schemas.forEach(schemaSql => {
+          const tableMatch = schemaSql.match(/CREATE TABLE (\w+)/i);
+          if (!tableMatch) return;
+          const tableName = tableMatch[1];
+
+          const res = descDb.exec(`SELECT * FROM ${tableName}`);
+          if (res.length === 0) return;
+
+          const columns = res[0].columns;
+          const values = res[0].values;
+
+          const descTableWrapper = document.createElement('div');
+          descTableWrapper.className = "sample-data-container";
+          descTableWrapper.style.margin = "0";
           
           let headerRow = columns.map(c => `<th>${c}</th>`).join('');
           let bodyRows = values.map(row => {
             return `<tr>${row.map(val => `<td>${val === null ? 'NULL' : val}</td>`).join('')}</tr>`;
           }).join('');
 
-          tableWrapper.innerHTML = `
-            <div class="sample-data-title"><i class="fa-solid fa-table"></i> ${isForDescription ? 'Sample Data Table' : 'Sample Data'}: <strong>${tableName}</strong></div>
+          descTableWrapper.innerHTML = `
+            <div class="sample-data-title"><i class="fa-solid fa-table"></i> Sample Data Table: <strong>${tableName}</strong></div>
             <div class="sample-table-wrapper">
               <table class="sample-table">
                 <thead>
@@ -857,58 +1461,56 @@
               </table>
             </div>
           `;
-          return tableWrapper;
+          el.descriptionTestcases.appendChild(descTableWrapper);
+        });
+
+        // Expected Output Table
+        try {
+          const expectedRes = descDb.exec(q.expectedQuery);
+          if (expectedRes.length > 0) {
+            const expCols = expectedRes[0].columns;
+            const expVals = expectedRes[0].values;
+
+            const expWrapper = document.createElement('div');
+            expWrapper.className = "sample-data-container";
+            expWrapper.style.margin = "0";
+            expWrapper.style.border = "1px solid var(--color-success)";
+            expWrapper.style.background = "rgba(44, 187, 93, 0.03)";
+            
+            let headerRow = expCols.map(c => `<th>${c}</th>`).join('');
+            let bodyRows = expVals.map(row => {
+              return `<tr>${row.map(val => `<td>${val === null ? 'NULL' : val}</td>`).join('')}</tr>`;
+            }).join('');
+
+            expWrapper.innerHTML = `
+              <div class="sample-data-title" style="color: var(--color-success);">
+                <i class="fa-solid fa-square-poll-vertical"></i> Expected Output:
+              </div>
+              <div class="sample-table-wrapper">
+                <table class="sample-table">
+                  <thead>
+                    <tr>${headerRow}</tr>
+                  </thead>
+                  <tbody>
+                    ${bodyRows}
+                  </tbody>
+                </table>
+              </div>
+            `;
+            el.descriptionTestcases.appendChild(expWrapper);
+          }
+        } catch (e) {
+          console.error("Error executing expected query for description testcases:", e);
         }
 
-        el.testcaseWrapper.appendChild(makeTableWrapper(false));
-        el.descriptionTestcases.appendChild(makeTableWrapper(true));
-      });
-
-      // 2. Render Expected Output table (only inside el.descriptionTestcases)
-      try {
-        const expectedRes = tempDb.exec(q.expectedQuery);
-        if (expectedRes.length > 0) {
-          const expCols = expectedRes[0].columns;
-          const expVals = expectedRes[0].values;
-
-          const expWrapper = document.createElement('div');
-          expWrapper.className = "sample-data-container";
-          expWrapper.style.margin = "0";
-          expWrapper.style.border = "1px solid var(--color-success)";
-          expWrapper.style.background = "rgba(44, 187, 93, 0.03)";
-          
-          let headerRow = expCols.map(c => `<th>${c}</th>`).join('');
-          let bodyRows = expVals.map(row => {
-            return `<tr>${row.map(val => `<td>${val === null ? 'NULL' : val}</td>`).join('')}</tr>`;
-          }).join('');
-
-          expWrapper.innerHTML = `
-            <div class="sample-data-title" style="color: var(--color-success);">
-              <i class="fa-solid fa-square-poll-vertical"></i> Expected Output:
-            </div>
-            <div class="sample-table-wrapper">
-              <table class="sample-table">
-                <thead>
-                  <tr>${headerRow}</tr>
-                </thead>
-                <tbody>
-                  ${bodyRows}
-                </tbody>
-              </table>
-            </div>
-          `;
-          el.descriptionTestcases.appendChild(expWrapper);
-        }
-      } catch (e) {
-        console.error("Error executing expected query for description testcases:", e);
+        descDb.close();
       }
-      
+
       tempDb.close();
 
     } catch (e) {
       console.error("Testcase rendering error", e);
       el.testcaseWrapper.innerHTML = `<div class="console-empty-state"><p>Failed to load sample data: ${e.message}</p></div>`;
-      el.descriptionTestcases.innerHTML = `<div class="console-empty-state"><p>Failed to load sample data: ${e.message}</p></div>`;
     }
   }
 
@@ -971,18 +1573,86 @@
     const q = SQLPracticeQuestions.getQuestion(state.activeDifficulty, state.activeQuestionId);
     if (!q || state.hintsRevealed <= q.hints.length) return;
 
-    const dialect = state.activeDialect;
-    const dialectNames = {
-      sqlite: 'SQLite',
-      mysql: 'MySQL',
-      postgresql: 'PostgreSQL'
-    };
+    // Find if the user has solved this question successfully
+    const key = `${state.activeDifficulty}-${state.activeQuestionId}`;
+    const userSubs = state.submissions[key] || [];
+    const acceptedSub = userSubs.slice().reverse().find(sub => sub.status === "Accepted");
 
-    el.solutionDialectLabel.textContent = `${dialectNames[dialect]} Solution:`;
-    
-    const code = q.solutions[dialect] || q.solutions.sqlite;
-    el.solutionCode.innerHTML = highlightSQL(code);
-    el.solutionExplanation.innerHTML = q.solutions.explanation.replace(/\n/g, '<br>');
+    let userSolutionHTML = "";
+    if (acceptedSub) {
+      userSolutionHTML = `
+        <div class="user-solution-section" style="margin-bottom: 25px;">
+          <div class="schema-section-title" style="color: var(--color-success); border-bottom-color: rgba(46, 204, 113, 0.2); margin-bottom: 10px;">
+            <i class="fa-solid fa-user-check"></i> เฉลยของคุณ (Your Accepted Solution)
+          </div>
+          <div class="solutions-wrapper">
+            <pre class="solution-code-block" style="border-left: 4px solid var(--color-success); background: #1c241d; padding: 15px; border-radius: 6px; font-family: monospace; overflow-x: auto;">${highlightSQL(acceptedSub.code)}</pre>
+          </div>
+        </div>
+      `;
+    } else {
+      userSolutionHTML = `
+        <div class="user-solution-section" style="margin-bottom: 25px;">
+          <div class="schema-section-title" style="color: var(--text-muted); border-bottom-color: rgba(255, 255, 255, 0.1); margin-bottom: 10px;">
+            <i class="fa-solid fa-user-slash"></i> เฉลยของคุณ (Your Accepted Solution)
+          </div>
+          <div style="padding: 15px; background: var(--bg-panel); border: 1px dashed var(--border-color); border-radius: 6px; color: var(--text-muted); font-size: 0.85rem; display: flex; align-items: center; gap: 10px;">
+            <i class="fa-solid fa-lock" style="font-size: 1.1rem;"></i>
+            <span>ยังไม่ได้ส่งคำตอบที่ถูกต้องสำหรับข้อนี้ (Not solved yet - submit a correct answer to see your own code here!)</span>
+          </div>
+        </div>
+      `;
+    }
+
+    const referenceSolutionsHTML = `
+      <div class="reference-solutions-section">
+        <div class="schema-section-title" style="margin-bottom: 15px;">
+          <i class="fa-solid fa-circle-check"></i> วิธีคิดทั้งหมด (System Solutions)
+        </div>
+        <div class="solutions-wrapper" style="display: flex; flex-direction: column; gap: 20px;">
+          
+          <!-- SQLite -->
+          <div class="dialect-solution-item">
+            <div class="solution-dialect-title" style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--text-main); font-weight: 600;">
+              <span class="dialect-badge" style="background: rgba(52, 152, 219, 0.15); color: #3498db; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem;">SQLite</span>
+              <span>SQLite Query:</span>
+            </div>
+            <pre class="solution-code-block" style="margin-top: 6px; background: var(--bg-main); padding: 12px; border-radius: 6px; font-family: monospace; overflow-x: auto; border: 1px solid var(--border-color);">${highlightSQL(q.solutions.sqlite)}</pre>
+          </div>
+
+          <!-- MySQL -->
+          <div class="dialect-solution-item">
+            <div class="solution-dialect-title" style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--text-main); font-weight: 600;">
+              <span class="dialect-badge" style="background: rgba(230, 126, 34, 0.15); color: #e67e22; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem;">MySQL</span>
+              <span>MySQL Query:</span>
+            </div>
+            <pre class="solution-code-block" style="margin-top: 6px; background: var(--bg-main); padding: 12px; border-radius: 6px; font-family: monospace; overflow-x: auto; border: 1px solid var(--border-color);">${highlightSQL(q.solutions.mysql || q.solutions.sqlite)}</pre>
+          </div>
+
+          <!-- PostgreSQL -->
+          <div class="dialect-solution-item">
+            <div class="solution-dialect-title" style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--text-main); font-weight: 600;">
+              <span class="dialect-badge" style="background: rgba(155, 89, 182, 0.15); color: #9b59b6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem;">PostgreSQL</span>
+              <span>PostgreSQL Query:</span>
+            </div>
+            <pre class="solution-code-block" style="margin-top: 6px; background: var(--bg-main); padding: 12px; border-radius: 6px; font-family: monospace; overflow-x: auto; border: 1px solid var(--border-color);">${highlightSQL(q.solutions.postgresql || q.solutions.sqlite)}</pre>
+          </div>
+
+          <!-- Concept & Explanation -->
+          <div class="solution-explanation-item" style="border-top: 1px solid var(--border-color); padding-top: 15px; margin-top: 5px;">
+            <div class="solution-dialect-title" style="font-weight: 600; font-size: 0.9rem; margin-bottom: 8px; color: var(--text-main);">
+              Concept & Explanation:
+            </div>
+            <div class="solution-explanation" style="line-height: 1.6; font-size: 0.85rem; color: var(--text-muted);">
+              ${q.solutions.explanation.replace(/\n/g, '<br>')}
+            </div>
+          </div>
+
+        </div>
+      </div>
+    `;
+
+    el.solutionsWrapper.innerHTML = userSolutionHTML + referenceSolutionsHTML;
   }
 
   // Render Submissions Tab
@@ -1042,12 +1712,9 @@
       return;
     }
 
-    // Toggle console view
-    toggleConsole(false);
-    el.resultTabButton.click();
-    el.resultOutputContainer.innerHTML = `<div class="console-empty-state"><i class="fa-solid fa-spinner fa-spin"></i> Running your query...</div>`;
-
     if (state.activePlayground) {
+      el.resultTabButton.click();
+      el.resultOutputContainer.innerHTML = `<div class="console-empty-state"><i class="fa-solid fa-spinner fa-spin"></i> Running your query...</div>`;
       executePlaygroundQuery(userCode);
       return;
     }
@@ -1055,79 +1722,186 @@
     const q = SQLPracticeQuestions.getQuestion(state.activeDifficulty, state.activeQuestionId);
     if (!q) return;
 
-    let db;
-    try {
-      // 1. Initialize SQLite Database
-      db = new state.SQL.Database();
-      registerCustomFunctions(db);
-      
-      // 2. Build structures & seed data
-      q.schemas.forEach(sql => db.run(sql));
-      q.inserts.forEach(sql => db.run(sql));
-      
-      // 3. Execute reference solution
-      let expectedColumns = [];
-      let expectedRows = [];
-      try {
-        const expectedRes = db.exec(q.expectedQuery);
-        if (expectedRes.length > 0) {
-          expectedColumns = expectedRes[0].columns;
-          expectedRows = expectedRes[0].values;
-        }
-      } catch (e) {
-        console.error("Reference solution syntax error:", e);
-      }
+    // Cache or generate 10 testcases
+    const questionKey = `${state.activeDifficulty}_${state.activeQuestionId}`;
+    if (!state.currentTestcases || state.currentTestcaseQuestionKey !== questionKey) {
+      state.currentTestcases = generateTestcases(q);
+      state.currentTestcaseQuestionKey = questionKey;
+      state.activeTestcaseId = 1;
+    }
 
-      // 4. Execute user solution
-      let userColumns = [];
-      let userRows = [];
-      let executionError = null;
+    if (isSubmit) {
+      el.resultTabButton.click();
+      el.resultOutputContainer.innerHTML = `<div class="console-empty-state"><i class="fa-solid fa-spinner fa-spin"></i> Running your query...</div>`;
 
-      try {
-        const userRes = db.exec(userCode);
-        if (userRes.length > 0) {
-          userColumns = userRes[0].columns;
-          userRows = userRes[0].values;
-        }
-      } catch (e) {
-        executionError = e.message;
-      }
+      let failedTestcase = null;
+      let failedReason = null;
+      let failedExecutionError = null;
+      let failedUserColumns = [];
+      let failedUserRows = [];
+      let failedExpectedColumns = [];
+      let failedExpectedRows = [];
 
-      // 5. Build output results UI
-      if (executionError) {
-        renderResultUI("Runtime Error", executionError, null, null, expectedColumns, expectedRows);
-        saveSubmissionRecord(userCode, "Runtime Error", isSubmit);
-      } else {
-        const checkResult = compareResultSets(userColumns, userRows, expectedColumns, expectedRows);
-        
-        if (checkResult.correct) {
-          renderResultUI("Accepted", null, userColumns, userRows, expectedColumns, expectedRows);
-          saveSubmissionRecord(userCode, "Accepted", isSubmit);
-          
-          if (isSubmit) {
-            const completedList = state.completedQuestions[state.activeDifficulty];
-            if (!completedList.includes(state.activeQuestionId)) {
-              completedList.push(state.activeQuestionId);
-              saveProgress();
-              renderQuestionList();
-            }
-            
-            setTimeout(() => {
-              el.successMessage.textContent = `Congratulations! Your solution for Question #${state.activeQuestionId} is correct.`;
-              el.successOverlay.classList.add('active');
-            }, 300);
+      for (let i = 0; i < state.currentTestcases.length; i++) {
+        const tc = state.currentTestcases[i];
+        let db = null;
+        try {
+          db = new state.SQL.Database();
+          registerCustomFunctions(db);
+          q.schemas.forEach(sql => db.run(sql));
+          tc.inserts.forEach(sql => db.run(sql));
+
+          let expectedColumns = [];
+          let expectedRows = [];
+          const expectedRes = db.exec(q.expectedQuery);
+          if (expectedRes.length > 0) {
+            expectedColumns = expectedRes[0].columns;
+            expectedRows = expectedRes[0].values;
           }
-        } else {
-          renderResultUI("Wrong Answer", checkResult.reason, userColumns, userRows, expectedColumns, expectedRows);
-          saveSubmissionRecord(userCode, "Wrong Answer", isSubmit);
+
+          let userColumns = [];
+          let userRows = [];
+          let executionError = null;
+          try {
+            const userRes = db.exec(userCode);
+            if (userRes.length > 0) {
+              userColumns = userRes[0].columns;
+              userRows = userRes[0].values;
+            }
+          } catch (e) {
+            executionError = e.message;
+          }
+
+          if (executionError) {
+            failedTestcase = tc;
+            failedExecutionError = executionError;
+            failedExpectedColumns = expectedColumns;
+            failedExpectedRows = expectedRows;
+            db.close();
+            break;
+          } else {
+            const checkResult = compareResultSets(userColumns, userRows, expectedColumns, expectedRows);
+            if (!checkResult.correct) {
+              failedTestcase = tc;
+              failedReason = checkResult.reason;
+              failedUserColumns = userColumns;
+              failedUserRows = userRows;
+              failedExpectedColumns = expectedColumns;
+              failedExpectedRows = expectedRows;
+              db.close();
+              break;
+            }
+          }
+          db.close();
+        } catch (err) {
+          if (db) db.close();
+          failedTestcase = tc;
+          failedExecutionError = err.message;
+          break;
         }
       }
 
-    } catch (e) {
-      renderResultUI("Runtime Error", e.message, null, null, [], []);
-      saveSubmissionRecord(userCode, "Runtime Error", isSubmit);
-    } finally {
-      if (db) db.close();
+      if (failedTestcase) {
+        if (failedExecutionError) {
+          renderResultUI("Wrong Answer", `Runtime Error on Testcase ${failedTestcase.id} (${failedTestcase.name}): ${failedExecutionError}`, null, null, failedExpectedColumns, failedExpectedRows, failedTestcase.id);
+        } else {
+          renderResultUI("Wrong Answer", `Wrong Answer on Testcase ${failedTestcase.id} (${failedTestcase.name}): ${failedReason}`, failedUserColumns, failedUserRows, failedExpectedColumns, failedExpectedRows, failedTestcase.id);
+        }
+        saveSubmissionRecord(userCode, "Wrong Answer", isSubmit);
+      } else {
+        // All 10 testcases passed successfully!
+        renderResultUI("Accepted", "Passed all 10 testcases successfully!", null, null, [], []);
+        saveSubmissionRecord(userCode, "Accepted", isSubmit);
+
+        const completedList = state.completedQuestions[state.activeDifficulty];
+        if (!completedList.includes(state.activeQuestionId)) {
+          completedList.push(state.activeQuestionId);
+          saveProgress();
+          renderQuestionList();
+        }
+        
+        setTimeout(() => {
+          el.successMessage.textContent = `Congratulations! Your solution for Question #${state.activeQuestionId} is correct and passed all 10 testcases.`;
+          el.successOverlay.classList.add('active');
+        }, 300);
+      }
+
+    } else {
+      // Run Code against all 10 testcases in the background
+      state.runResults = {};
+
+      for (let i = 0; i < state.currentTestcases.length; i++) {
+        const tc = state.currentTestcases[i];
+        let db = null;
+        try {
+          db = new state.SQL.Database();
+          registerCustomFunctions(db);
+          q.schemas.forEach(sql => db.run(sql));
+          tc.inserts.forEach(sql => db.run(sql));
+
+          let expectedColumns = [];
+          let expectedRows = [];
+          const expectedRes = db.exec(q.expectedQuery);
+          if (expectedRes.length > 0) {
+            expectedColumns = expectedRes[0].columns;
+            expectedRows = expectedRes[0].values;
+          }
+
+          let userColumns = [];
+          let userRows = [];
+          let executionError = null;
+          try {
+            const userRes = db.exec(userCode);
+            if (userRes.length > 0) {
+              userColumns = userRes[0].columns;
+              userRows = userRes[0].values;
+            }
+          } catch (e) {
+            executionError = e.message;
+          }
+
+          if (executionError) {
+            state.runResults[tc.id] = {
+              correct: false,
+              executionError: executionError,
+              userColumns: [],
+              userRows: [],
+              expectedColumns: expectedColumns,
+              expectedRows: expectedRows
+            };
+          } else {
+            const checkResult = compareResultSets(userColumns, userRows, expectedColumns, expectedRows);
+            state.runResults[tc.id] = {
+              correct: checkResult.correct,
+              reason: checkResult.correct ? null : checkResult.reason,
+              userColumns: userColumns,
+              userRows: userRows,
+              expectedColumns: expectedColumns,
+              expectedRows: expectedRows
+            };
+          }
+          db.close();
+        } catch (err) {
+          if (db) db.close();
+          state.runResults[tc.id] = {
+            correct: false,
+            executionError: err.message,
+            userColumns: [],
+            userRows: [],
+            expectedColumns: [],
+            expectedRows: []
+          };
+        }
+      }
+
+      // Re-render the testcase tab to show the color badges and user outputs
+      renderTestcase();
+      
+      // Make sure the Testcase tab is active
+      const testcaseTab = document.querySelector('.console-tab[data-console-tab="panel-testcase"]');
+      if (testcaseTab) {
+        testcaseTab.click();
+      }
     }
   }
 
@@ -1187,15 +1961,27 @@
   }
 
   // Render results container
-  function renderResultUI(status, errorMsg, userCols, userRows, expCols, expRows) {
+  function renderResultUI(status, errorMsg, userCols, userRows, expCols, expRows, failedTestcaseId = null) {
     const isAccepted = status === "Accepted";
     
+    let loadTestcaseBtn = "";
+    if (failedTestcaseId !== null) {
+      loadTestcaseBtn = `
+        <button class="btn btn-secondary btn-sm" id="btnLoadFailedTestcase" style="margin-left: 15px; padding: 4px 8px; font-size: 0.75rem; background: var(--color-medium); border: none; color: white; border-radius: 4px; cursor: pointer;">
+          <i class="fa-solid fa-cloud-arrow-down"></i> Load Case ${failedTestcaseId} to View
+        </button>
+      `;
+    }
+
     let html = `
-      <div class="status-header-box">
-        <span class="status-badge-result ${isAccepted ? 'result-accepted' : 'result-failed'}">
-          <i class="${isAccepted ? 'fa-solid fa-circle-check' : 'fa-solid fa-triangle-exclamation'}"></i> ${status}
-        </span>
-        ${errorMsg ? `<span style="font-size: 0.85rem; color: var(--color-error); font-weight: 500;">${errorMsg}</span>` : ''}
+      <div class="status-header-box" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 15px;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span class="status-badge-result ${isAccepted ? 'result-accepted' : 'result-failed'}">
+            <i class="${isAccepted ? 'fa-solid fa-circle-check' : 'fa-solid fa-triangle-exclamation'}"></i> ${status}
+          </span>
+          ${errorMsg ? `<span style="font-size: 0.85rem; color: var(--color-error); font-weight: 500;">${errorMsg}</span>` : ''}
+        </div>
+        ${loadTestcaseBtn}
       </div>
     `;
 
@@ -1204,15 +1990,27 @@
         <div class="error-output-box">${errorMsg || "Syntax Error: Please check your query variables or table joins."}</div>
       `;
     } else {
-      let userHeaders = userCols.map(c => `<th>${c}</th>`).join('');
-      let userBody = userRows.map(row => {
-        return `<tr>${row.map(val => `<td>${val === null ? 'NULL' : val}</td>`).join('')}</tr>`;
-      }).join('');
+      let userHeaders = "";
+      let userBody = "";
+      if (userCols && Array.isArray(userCols)) {
+        userHeaders = userCols.map(c => `<th>${c}</th>`).join('');
+      }
+      if (userRows && Array.isArray(userRows)) {
+        userBody = userRows.map(row => {
+          return `<tr>${row.map(val => `<td>${val === null ? 'NULL' : val}</td>`).join('')}</tr>`;
+        }).join('');
+      }
 
-      let expHeaders = expCols.map(c => `<th>${c}</th>`).join('');
-      let expBody = expRows.map(row => {
-        return `<tr>${row.map(val => `<td>${val === null ? 'NULL' : val}</td>`).join('')}</tr>`;
-      }).join('');
+      let expHeaders = "";
+      let expBody = "";
+      if (expCols && Array.isArray(expCols)) {
+        expHeaders = expCols.map(c => `<th>${c}</th>`).join('');
+      }
+      if (expRows && Array.isArray(expRows)) {
+        expBody = expRows.map(row => {
+          return `<tr>${row.map(val => `<td>${val === null ? 'NULL' : val}</td>`).join('')}</tr>`;
+        }).join('');
+      }
 
       html += `
         <div class="comparison-grid">
@@ -1238,7 +2036,95 @@
       `;
     }
 
+    // If Accepted, append user & system solutions at the bottom of the Result panel
+    if (isAccepted) {
+      const q = SQLPracticeQuestions.getQuestion(state.activeDifficulty, state.activeQuestionId);
+      if (q) {
+        // Find if the user has solved this question successfully
+        const key = `${state.activeDifficulty}-${state.activeQuestionId}`;
+        const userSubs = state.submissions[key] || [];
+        const acceptedSub = userSubs.slice().reverse().find(sub => sub.status === "Accepted");
+
+        let userSolutionHTML = "";
+        if (acceptedSub) {
+          userSolutionHTML = `
+            <div class="user-solution-section" style="margin-top: 25px; margin-bottom: 25px;">
+              <div class="schema-section-title" style="color: var(--color-success); border-bottom-color: rgba(46, 204, 113, 0.2); margin-bottom: 10px;">
+                <i class="fa-solid fa-user-check"></i> เฉลยของคุณ (Your Accepted Solution)
+              </div>
+              <div class="solutions-wrapper">
+                <pre class="solution-code-block" style="border-left: 4px solid var(--color-success); background: #1c241d; padding: 15px; border-radius: 6px; font-family: monospace; overflow-x: auto;">${highlightSQL(acceptedSub.code)}</pre>
+              </div>
+            </div>
+          `;
+        }
+
+        const referenceSolutionsHTML = `
+          <div class="reference-solutions-section" style="margin-top: 25px;">
+            <div class="schema-section-title" style="margin-bottom: 15px;">
+              <i class="fa-solid fa-circle-check"></i> วิธีคิดทั้งหมด (System Solutions)
+            </div>
+            <div class="solutions-wrapper" style="display: flex; flex-direction: column; gap: 20px;">
+              
+              <!-- SQLite -->
+              <div class="dialect-solution-item">
+                <div class="solution-dialect-title" style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--text-main); font-weight: 600;">
+                  <span class="dialect-badge" style="background: rgba(52, 152, 219, 0.15); color: #3498db; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem;">SQLite</span>
+                  <span>SQLite Query:</span>
+                </div>
+                <pre class="solution-code-block" style="margin-top: 6px; background: var(--bg-main); padding: 12px; border-radius: 6px; font-family: monospace; overflow-x: auto; border: 1px solid var(--border-color);">${highlightSQL(q.solutions.sqlite)}</pre>
+              </div>
+
+              <!-- MySQL -->
+              <div class="dialect-solution-item">
+                <div class="solution-dialect-title" style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--text-main); font-weight: 600;">
+                  <span class="dialect-badge" style="background: rgba(230, 126, 34, 0.15); color: #e67e22; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem;">MySQL</span>
+                  <span>MySQL Query:</span>
+                </div>
+                <pre class="solution-code-block" style="margin-top: 6px; background: var(--bg-main); padding: 12px; border-radius: 6px; font-family: monospace; overflow-x: auto; border: 1px solid var(--border-color);">${highlightSQL(q.solutions.mysql || q.solutions.sqlite)}</pre>
+              </div>
+
+              <!-- PostgreSQL -->
+              <div class="dialect-solution-item">
+                <div class="solution-dialect-title" style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--text-main); font-weight: 600;">
+                  <span class="dialect-badge" style="background: rgba(155, 89, 182, 0.15); color: #9b59b6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem;">PostgreSQL</span>
+                  <span>PostgreSQL Query:</span>
+                </div>
+                <pre class="solution-code-block" style="margin-top: 6px; background: var(--bg-main); padding: 12px; border-radius: 6px; font-family: monospace; overflow-x: auto; border: 1px solid var(--border-color);">${highlightSQL(q.solutions.postgresql || q.solutions.sqlite)}</pre>
+              </div>
+
+              <!-- Concept & Explanation -->
+              <div class="solution-explanation-item" style="border-top: 1px solid var(--border-color); padding-top: 15px; margin-top: 5px;">
+                <div class="solution-dialect-title" style="font-weight: 600; font-size: 0.9rem; margin-bottom: 8px; color: var(--text-main);">
+                  Concept & Explanation:
+                </div>
+                <div class="solution-explanation" style="line-height: 1.6; font-size: 0.85rem; color: var(--text-muted);">
+                  ${q.solutions.explanation.replace(/\n/g, '<br>')}
+                </div>
+              </div>
+
+            </div>
+          </div>
+        `;
+        html += userSolutionHTML + referenceSolutionsHTML;
+      }
+    }
+
     el.resultOutputContainer.innerHTML = html;
+
+    if (failedTestcaseId !== null) {
+      const btn = document.getElementById('btnLoadFailedTestcase');
+      if (btn) {
+        btn.addEventListener('click', () => {
+          state.activeTestcaseId = failedTestcaseId;
+          const testcaseTab = document.querySelector('[data-console-tab="panel-testcase"]');
+          if (testcaseTab) {
+            testcaseTab.click();
+          }
+          renderTestcase();
+        });
+      }
+    }
   }
 
   // Register custom JS functions inside SQLite database engine to emulate MySQL and PostgreSQL functions
@@ -2103,7 +2989,7 @@
   }
 
   // Simulated Google Login
-  function handleGoogleLogin() {
+  async function handleGoogleLogin() {
     const email = prompt("Enter your Gmail address to sign in via Google:");
     if (email === null) return; // cancelled
     
@@ -2119,7 +3005,30 @@
     const username = cleanEmail.split('@')[0];
     const displayName = `${username} (Google)`;
     
-    loginAsUser(displayName);
+    const userObj = state.userList.find(u => u.username === displayName);
+    if (userObj) {
+      const enteredPassword = prompt("Enter your password for " + displayName + ":");
+      if (enteredPassword === null) return;
+      
+      const enteredHash = await hashPassword(enteredPassword);
+      if (userObj.passwordHash !== enteredHash) {
+        alert("Incorrect password.");
+        return;
+      }
+      loginAsUserDirectly(displayName);
+    } else {
+      const setPassword = prompt("Please set a password for your new offline Google profile (min 4 characters):");
+      if (setPassword === null) return;
+      if (setPassword.length < 4) {
+        alert("Password must be at least 4 characters.");
+        return;
+      }
+      
+      const pwdHash = await hashPassword(setPassword);
+      state.userList.push({ username: displayName, passwordHash: pwdHash });
+      localStorage.setItem('sql_practice_users', JSON.stringify(state.userList));
+      loginAsUserDirectly(displayName);
+    }
   }
 
   // Client-side Custom SQL Tokenizer for Syntax Coloring
