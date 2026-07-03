@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SQL Reference Guide - Standalone Docs</title>
+  <!-- Stylesheets -->
+  <link rel="stylesheet" href="styles.css">
+  
+  <!-- Google Fonts (Offline) -->
+  <link rel="stylesheet" href="libs/fonts/inter.css">
+  <link rel="stylesheet" href="libs/fonts/fira-code.css">
+  
+  <!-- FontAwesome Icons (Offline) -->
+  <link rel="stylesheet" href="libs/fontawesome/css/all.min.css">
+  
+  <!-- SQL.js WebAssembly Library (Offline) -->
+  <script src="libs/sqljs/sql-wasm.js"></script>
+
+  <style>
+    /* Full height app layout modifications for standalone view */
+    body {
+      margin: 0;
+      padding: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background-color: var(--bg-main);
+    }
+    .app-layout {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+      height: calc(100vh - 60px);
+    }
+    .docs-sidebar {
+      width: 260px;
+      height: 100%;
+      background-color: var(--bg-panel);
+      border-right: 1px solid var(--border-color);
+      overflow-y: auto;
+      flex-shrink: 0;
+      padding: 10px 0;
+    }
+    .docs-main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      height: 100%;
+    }
+    .docs-header {
+      padding: 12px 20px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 15px;
+      flex-shrink: 0;
+    }
+    .docs-content {
+      flex: 1;
+      padding: 30px;
+      overflow-y: auto;
+      background-color: var(--bg-main);
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="app-header">
+    <div class="logo-section">
+      <i class="fa-solid fa-book-open"></i>
+      <h1>SQL<span>Docs</span></h1>
+    </div>
+    
+    <div class="header-controls">
+      <!-- Back to Launcher Button -->
+      <div>
+        <button class="btn btn-secondary" onclick="backToLauncher()" style="padding: 6px 12px; font-size: 0.8rem; display: flex; align-items: center; gap: 6px;">
+          <i class="fa-solid fa-arrow-left"></i> Back to Menu
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Layout -->
+  <div class="app-layout">
+    
+    <!-- Sidebar of topics -->
+    <aside class="docs-sidebar" id="docsSidebar">
+      <!-- Dynamically filled with W3Schools topics -->
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="docs-main">
+      <!-- Docs Header (Search and Dialect selectors) -->
+      <div class="docs-header">
+        <div class="search-container" style="flex: 1; max-width: 450px;">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="text" id="docsSearch" placeholder="Search SQL docs..." style="padding-left: 30px; width: 100%; height: 34px; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-main); font-size: 0.8rem; outline: none;">
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+          <span style="font-size: 0.75rem; color: var(--text-muted);">Language Dialect:</span>
+          <select id="docsDialectSelect" class="dialect-selector" style="padding: 4px 8px; font-size: 0.75rem; height: 34px; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-main); outline: none; cursor: pointer;">
+            <option value="sqlite">SQLite</option>
+            <option value="mysql">MySQL/MariaDB</option>
+            <option value="postgresql">PostgreSQL</option>
+          </select>
+        </div>
+      </div>
+      
+      <!-- Content Pane -->
+      <div class="docs-content" id="docsContentPane">
+        <!-- Dynamically filled with selected topic details -->
+      </div>
+    </main>
+
+  </div>
+
+  <!-- Scripts -->
+  <script src="docs.js"></script>
+  <script>
+    // State management
+    const state = {
+      SQL: null,
+      activeDocTopicId: 'intro',
+      activeDialect: 'sqlite'
+    };
+
+    // Initialize SQL.js WebAssembly
+    function initializeSqlJsEngine() {
+      const config = {
+        locateFile: filename => `libs/sqljs/${filename}`
+      };
+      
+      initSqlJs(config).then(function(SQL) {
+        state.SQL = SQL;
+        console.log("SQL.js initialized successfully.");
+        // Render content to show running examples
+        loadDocsContent(state.activeDocTopicId);
+      }).catch(err => {
+        console.error("Failed to load SQL.js WASM", err);
+      });
+    }
+
+    // Load and seed sandbox playground database
+    function loadPlaygroundDatabase() {
+      if (!state.SQL) return null;
+      
+      const db = new state.SQL.Database();
+      registerCustomFunctions(db);
+      db.run(`
+        CREATE TABLE customers (
+          customer_id INTEGER PRIMARY KEY,
+          customer_name VARCHAR(100),
+          contact_name VARCHAR(100),
+          country VARCHAR(50)
+        );
+      `);
+      db.run(`
+        CREATE TABLE orders (
+          order_id INTEGER PRIMARY KEY,
+          customer_id INTEGER,
+          order_date DATE,
+          total_amount DECIMAL(10, 2)
+        );
+      `);
+      db.run(`
+        CREATE TABLE products (
+          product_id INTEGER PRIMARY KEY,
+          product_name VARCHAR(100),
+          price DECIMAL(10, 2),
+          stock INTEGER
+        );
+      `);
+
+      db.run(`
+        INSERT INTO customers VALUES 
+        (1, 'Alfreds Futterkiste', 'Maria Anders', 'Germany'),
+        (2, 'Ana Trujillo Emparedados', 'Ana Trujillo', 'Mexico'),
+        (3, 'Antonio Moreno Taquería', 'Antonio Moreno', 'Mexico'),
+        (4, 'Around the Horn', 'Thomas Hardy', 'UK'),
+        (5, 'Berglunds snabbköp', 'Christina Berglund', 'Sweden');
+      `);
+      db.run(`
+        INSERT INTO orders VALUES 
+        (10248, 1, '2026-07-04', 440.00),
+        (10249, 3, '2026-07-05', 1863.40),
+        (10250, 4, '2026-07-08', 155.00);
+      `);
+      db.run(`
+        INSERT INTO products VALUES 
+        (1, 'Chais', 18.00, 39),
+        (2, 'Chang', 19.00, 17),
+        (3, 'Aniseed Syrup', 10.00, 13);
+      `);
+
+      return db;
+    }
+
+    // Register custom JS functions inside SQLite database engine to emulate MySQL and PostgreSQL functions
+    function registerCustomFunctions(db) {
+      if (!db) return;
+
+      db.create_function("CONCAT", (...args) => {
+        if (args.some(arg => arg === null)) return null;
+        return args.join('');
+      });
+
+      db.create_function("DATE_FORMAT", (dateStr, formatStr) => {
+        if (!dateStr || !formatStr) return null;
+        const datePart = String(dateStr).split(' ')[0];
+        const parts = datePart.split('-');
+        if (parts.length === 3) {
+          const [year, month, day] = parts;
+          return formatStr
+            .replace(/%Y/g, year)
+            .replace(/%m/g, month)
+            .replace(/%d/g, day);
+        }
+        const d = new Date(dateStr);
+        if (isNaN(d.getTime())) return dateStr;
+        const year = d.getFullYear();
+        const month = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return formatStr
+          .replace(/%Y/g, year)
+          .replace(/%m/g, month)
+          .replace(/%d/g, day);
+      });
+
+      db.create_function("TO_CHAR", (val, formatStr) => {
+        if (!val || !formatStr) return null;
+        const datePart = String(val).split(' ')[0];
+        const parts = datePart.split('-');
+        if (parts.length === 3) {
+          const [year, month, day] = parts;
+          return formatStr
+            .replace(/YYYY/g, year)
+            .replace(/MM/g, month)
+            .replace(/DD/g, day);
+        }
+        const d = new Date(val);
+        if (isNaN(d.getTime())) return val;
+        const year = d.getFullYear();
+        const month = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return formatStr
+          .replace(/YYYY/g, year)
+          .replace(/MM/g, month)
+          .replace(/DD/g, day);
+      });
+    }
+
+    // Run query on sandbox db and render result
+    function runAndRenderDocQuery(query) {
+      if (!state.SQL) {
+        return `<div style="color: var(--text-muted); font-size: 0.8rem; padding: 10px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading database engine...</div>`;
+      }
+      
+      try {
+        const db = loadPlaygroundDatabase();
+        const res = db.exec(query);
+        db.close();
+        
+        if (res.length === 0) {
+          return `<div style="color: var(--color-success); font-size: 0.8rem; padding: 10px;"><i class="fa-solid fa-circle-check"></i> Command executed successfully (no rows returned).</div>`;
+        }
+        
+        const cols = res[0].columns;
+        const vals = res[0].values;
+        
+        let headerRow = cols.map(c => `<th>${c}</th>`).join('');
+        let bodyRows = vals.map(row => {
+          return `<tr>${row.map(val => `<td>${val === null ? 'NULL' : val}</td>`).join('')}</tr>`;
+        }).join('');
+        
+        return `
+          <table class="sample-table" style="width: 100%; border-collapse: collapse; font-size: 0.8rem;">
+            <thead><tr style="background: rgba(255,255,255,0.02); text-align: left; border-bottom: 1px solid var(--border-color);">${headerRow}</tr></thead>
+            <tbody>${bodyRows}</tbody>
+          </table>
+        `;
+      } catch (err) {
+        return `<div style="color: var(--color-error); font-size: 0.8rem; padding: 10px; background: rgba(231,76,60,0.1); border-radius:4px;"><i class="fa-solid fa-circle-xmark"></i> SQL Error: ${err.message}</div>`;
+      }
+    }
+
+    // Custom SQL Tokenizer for Syntax Coloring
+    function highlightSQL(code) {
+      if (!code) return "";
+      const tokens = [];
+      let index = 0;
+      
+      const keywords = new Set([
+        "SELECT", "FROM", "WHERE", "JOIN", "ON", "INNER", "LEFT", "RIGHT", "FULL", "OUTER", "CROSS",
+        "GROUP", "BY", "ORDER", "HAVING", "LIMIT", "OFFSET", "FETCH", "FIRST", "ROWS", "ONLY", "ROW",
+        "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE", "CREATE", "TABLE", "PRIMARY", "KEY",
+        "FOREIGN", "CONFLICT", "DO", "NOTHING", "DUPLICATE", "REPLACE", "IGNORE", "UNION", "ALL",
+        "AND", "OR", "IN", "NOT", "NULL", "IS", "LIKE", "ILIKE", "AS", "CASE", "WHEN", "THEN", "ELSE",
+        "END", "WITH", "RECURSIVE", "OVER", "PARTITION", "DISTINCT", "EXCLUDED", "CAST"
+      ]);
+
+      const functions = new Set([
+        "COUNT", "SUM", "AVG", "MIN", "MAX", "COALESCE", "STRFTIME", "DATE_FORMAT", "TO_CHAR", "NOW",
+        "CURRENT_TIMESTAMP", "DATE_ADD", "DATE_SUB", "DATEDIFF", "AGE", "EXTRACT", "DATE_PART",
+        "ROUND", "ABS", "CEIL", "CEILING", "FLOOR", "POWER", "SQRT", "MOD", "CONCAT", "SUBSTR",
+        "SUBSTRING", "LENGTH", "LEN", "UPPER", "LOWER", "REPLACE", "TRIM", "INSTR", "POSITION",
+        "ROW_NUMBER", "RANK", "DENSE_RANK", "LEAD", "LAG", "IFNULL", "ISNULL", "NULLIF"
+      ]);
+
+      function escapeHtml(text) {
+        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      }
+
+      while (index < code.length) {
+        const char = code[index];
+
+        // Comment
+        if (char === '-' && code[index + 1] === '-') {
+          let comment = "";
+          while (index < code.length && code[index] !== '\n') {
+            comment += code[index++];
+          }
+          tokens.push(`<span class="sql-comment">${escapeHtml(comment)}</span>`);
+          continue;
+        }
+
+        // String
+        if (char === "'") {
+          let str = "'";
+          index++;
+          while (index < code.length) {
+            if (code[index] === "'" && code[index + 1] === "'") {
+              str += "''";
+              index += 2;
+            } else if (code[index] === "'") {
+              str += "'";
+              index++;
+              break;
+            } else {
+              str += code[index++];
+            }
+          }
+          tokens.push(`<span class="sql-string">${escapeHtml(str)}</span>`);
+          continue;
+        }
+
+        // Double Quoted Identifiers
+        if (char === '"') {
+          let str = '"';
+          index++;
+          while (index < code.length) {
+            if (code[index] === '"') {
+              str += '"';
+              index++;
+              break;
+            } else {
+              str += code[index++];
+            }
+          }
+          tokens.push(`<span class="sql-identifier">${escapeHtml(str)}</span>`);
+          continue;
+        }
+
+        // Word
+        if (/[a-zA-Z_]/.test(char)) {
+          let word = "";
+          while (index < code.length && /[a-zA-Z0-9_]/.test(code[index])) {
+            word += code[index++];
+          }
+          const upperWord = word.toUpperCase();
+          if (keywords.has(upperWord)) {
+            tokens.push(`<span class="sql-keyword">${escapeHtml(word)}</span>`);
+          } else if (functions.has(upperWord)) {
+            tokens.push(`<span class="sql-function">${escapeHtml(word)}</span>`);
+          } else {
+            tokens.push(escapeHtml(word));
+          }
+          continue;
+        }
+
+        // Numbers
+        if (/[0-9]/.test(char)) {
+          let num = "";
+          while (index < code.length && /[0-9\.]/.test(code[index])) {
+            num += code[index++];
+          }
+          tokens.push(`<span class="sql-number">${escapeHtml(num)}</span>`);
+          continue;
+        }
+
+        tokens.push(escapeHtml(char));
+        index++;
+      }
+
+      return tokens.join('');
+    }
+
+    // Render topics sidebar
+    function renderDocsSidebar(filterQuery = "") {
+      const sidebar = document.getElementById('docsSidebar');
+      if (!sidebar) return;
+
+      sidebar.innerHTML = "";
+      const query = filterQuery.toLowerCase().trim();
+
+      const filteredTopics = SQLPracticeDocs.topics.filter(topic => {
+        if (!query) return true;
+        if (topic.title.toLowerCase().includes(query)) return true;
+        const content = SQLPracticeDocs.content[topic.id];
+        if (content && (content.title.toLowerCase().includes(query) || content.desc.toLowerCase().includes(query))) {
+          return true;
+        }
+        return false;
+      });
+
+      if (filteredTopics.length === 0) {
+        sidebar.innerHTML = `<div style="padding:15px; color:var(--text-muted); font-size:0.8rem;">No results found</div>`;
+        return;
+      }
+
+      let basicsHeader = false;
+      let managementHeader = false;
+      let joinsHeader = false;
+      let aggregatesHeader = false;
+      let functionsHeader = false;
+      let advancedHeader = false;
+
+      filteredTopics.forEach((topic) => {
+        const idx = SQLPracticeDocs.topics.findIndex(t => t.id === topic.id);
+
+        if (!query) {
+          if (idx < 8 && !basicsHeader) {
+            const h = document.createElement('div');
+            h.className = 'docs-sidebar-header';
+            h.textContent = 'SQL Basics';
+            sidebar.appendChild(h);
+            basicsHeader = true;
+          } else if (idx >= 8 && idx < 16 && !managementHeader) {
+            const h = document.createElement('div');
+            h.className = 'docs-sidebar-header';
+            h.textContent = 'SQL Operations';
+            sidebar.appendChild(h);
+            managementHeader = true;
+          } else if (idx >= 16 && idx < 20 && !joinsHeader) {
+            const h = document.createElement('div');
+            h.className = 'docs-sidebar-header';
+            h.textContent = 'SQL Joins';
+            sidebar.appendChild(h);
+            joinsHeader = true;
+          } else if (idx >= 20 && idx < 26 && !aggregatesHeader) {
+            const h = document.createElement('div');
+            h.className = 'docs-sidebar-header';
+            h.textContent = 'SQL Aggregation';
+            sidebar.appendChild(h);
+            aggregatesHeader = true;
+          } else if (idx >= 26 && idx < 33 && !functionsHeader) {
+            const h = document.createElement('div');
+            h.className = 'docs-sidebar-header';
+            h.textContent = 'SQL Functions';
+            sidebar.appendChild(h);
+            functionsHeader = true;
+          } else if (idx >= 33 && !advancedHeader) {
+            const h = document.createElement('div');
+            h.className = 'docs-sidebar-header';
+            h.textContent = 'SQL Advanced & Schema';
+            sidebar.appendChild(h);
+            advancedHeader = true;
+          }
+        }
+
+        const item = document.createElement('div');
+        item.className = 'docs-sidebar-item';
+        item.setAttribute('data-id', topic.id);
+        item.textContent = topic.title;
+
+        if (state.activeDocTopicId === topic.id) {
+          item.classList.add('active');
+        }
+
+        item.addEventListener('click', function() {
+          document.querySelectorAll('.docs-sidebar-item').forEach(el => el.classList.remove('active'));
+          this.classList.add('active');
+          state.activeDocTopicId = topic.id;
+          loadDocsContent(topic.id);
+        });
+
+        sidebar.appendChild(item);
+      });
+
+      const activeExists = filteredTopics.some(t => t.id === state.activeDocTopicId);
+      if (!activeExists && filteredTopics.length > 0) {
+        const firstItem = sidebar.querySelector('.docs-sidebar-item');
+        if (firstItem) firstItem.click();
+      } else if (activeExists) {
+        const activeItem = sidebar.querySelector(`.docs-sidebar-item[data-id="${state.activeDocTopicId}"]`);
+        if (activeItem) activeItem.classList.add('active');
+      }
+    }
+
+    // Load active Docs content
+    function loadDocsContent(topicId) {
+      const contentPane = document.getElementById('docsContentPane');
+      if (!contentPane) return;
+
+      const doc = SQLPracticeDocs.content[topicId];
+      if (!doc) {
+        contentPane.innerHTML = "<p>Documentation not found.</p>";
+        return;
+      }
+
+      const docsDialectSelect = document.getElementById('docsDialectSelect');
+      const dialect = docsDialectSelect ? docsDialectSelect.value : 'sqlite';
+
+      let syntaxStr = "";
+      let exampleStr = "";
+      let runnableStr = "";
+
+      if (typeof doc.syntax === 'string') {
+        syntaxStr = doc.syntax;
+      } else if (doc.syntax && doc.syntax[dialect]) {
+        syntaxStr = doc.syntax[dialect];
+      } else if (doc.syntax) {
+        syntaxStr = doc.syntax.sqlite || "";
+      }
+
+      if (typeof doc.example === 'string') {
+        exampleStr = doc.example;
+      } else if (doc.example && doc.example[dialect]) {
+        exampleStr = doc.example[dialect];
+      } else if (doc.example) {
+        exampleStr = doc.example.sqlite || "";
+      }
+
+      if (typeof doc.runnable === 'string') {
+        runnableStr = doc.runnable;
+      } else if (doc.runnable && doc.runnable[dialect]) {
+        runnableStr = doc.runnable[dialect];
+      } else if (doc.runnable) {
+        runnableStr = doc.runnable.sqlite || exampleStr;
+      } else {
+        runnableStr = exampleStr;
+      }
+
+      contentPane.innerHTML = `
+        <h2>${doc.title}</h2>
+        <p>${doc.desc}</p>
+        
+        ${doc.mockTables ? `
+        <div class="docs-section-header">
+          <i class="fa-solid fa-table"></i> Example Tables & Mock Data
+        </div>
+        <div class="w3-mock-tables" style="margin-bottom: 20px;">
+          ${doc.mockTables}
+        </div>
+        ` : ''}
+        
+        <div class="docs-section-header">
+          <i class="fa-solid fa-code"></i> Syntax (${dialect.toUpperCase()})
+        </div>
+        <div class="w3-example-code" style="color: var(--text-main); font-size: 0.8rem; padding: 12px; margin-bottom: 20px;">${highlightSQL(syntaxStr)}</div>
+        
+        <div class="w3-example-box" style="margin-bottom: 20px;">
+          <div class="w3-example-title">Example Query (${dialect.toUpperCase()})</div>
+          <div class="w3-example-code" style="margin-bottom: 15px;">${highlightSQL(exampleStr)}</div>
+          
+          <div class="docs-section-header" style="font-size: 0.85rem; margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--border-color); margin-bottom: 8px;">
+            <i class="fa-solid fa-table-list"></i> Query Output (Run Result)
+          </div>
+          <div class="doc-query-result-wrapper" style="overflow-y: auto;">
+            ${runAndRenderDocQuery(runnableStr)}
+          </div>
+        </div>
+
+        <div class="docs-section-header">
+          <i class="fa-solid fa-circle-info"></i> Dialect Comparison & Details
+        </div>
+        <div class="dialect-comparison-details" style="margin-top: 10px;">
+          ${doc.dialectNotes || ""}
+        </div>
+      `;
+    }
+
+    // Go back to database launcher menu
+    function backToLauncher() {
+      window.location.href = '../database-launcher.html';
+    }
+
+    // Initialization
+    function init() {
+      initializeSqlJsEngine();
+      renderDocsSidebar();
+      loadDocsContent(state.activeDocTopicId);
+
+      // Search input handler
+      document.getElementById('docsSearch').addEventListener('input', function(e) {
+        renderDocsSidebar(e.target.value);
+      });
+
+      // Dialect dropdown handler
+      document.getElementById('docsDialectSelect').addEventListener('change', function(e) {
+        loadDocsContent(state.activeDocTopicId);
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+
+    // Auto-focus window on mouse hover
+    window.addEventListener('mouseenter', () => {
+      window.focus();
+    });
+  </script>
+</body>
+</html>

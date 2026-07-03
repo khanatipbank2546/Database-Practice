@@ -6,7 +6,7 @@
 (function() {
   // Application State
   const state = {
-    activeDifficulty: 'easy',
+    activeDifficulty: 'beginner',
     activeDialect: 'sqlite',
     activeQuestionId: 1,
     hintsRevealed: 0,
@@ -105,6 +105,10 @@
     setupConsoleResizer();
     initializeSqlJsEngine();
     initializeMonacoEditor();
+    
+    // Sync dropdown selectors with default state
+    el.difficultySelect.value = state.activeDifficulty;
+    el.dialectSelect.value = state.activeDialect;
     
     // Initialize W3Schools docs sidebar
     renderDocsSidebar();
@@ -477,8 +481,10 @@
     loadProgress();
     
     // Render list
+    const targetId = getLowestUnsolvedQuestionId(state.activeDifficulty);
+    state.activeQuestionId = targetId;
     renderQuestionList();
-    loadQuestion(1);
+    loadQuestion(targetId);
   }
 
   // Switch profiles
@@ -703,8 +709,10 @@
     el.difficultySelect.addEventListener('change', function(e) {
       state.activeDifficulty = e.target.value;
       updateProgressBar();
+      const targetId = getLowestUnsolvedQuestionId(state.activeDifficulty);
+      state.activeQuestionId = targetId;
       renderQuestionList();
-      loadQuestion(1);
+      loadQuestion(targetId);
       
       // If quiz tab is active, reload quiz
       if (document.getElementById('tab-quiz').classList.contains('active')) {
@@ -953,8 +961,28 @@
     }
   }
 
+  // Helper to find the lowest question ID that has not been solved in a difficulty
+  function getLowestUnsolvedQuestionId(difficulty) {
+    const completedList = state.completedQuestions[difficulty] || [];
+    for (let i = 1; i <= 100; i++) {
+      const q = SQLPracticeQuestions.getQuestion(difficulty, i);
+      if (!q) {
+        break; // Stop if there are no more questions
+      }
+      if (!completedList.includes(i)) {
+        return i;
+      }
+    }
+    return 1; // Default to 1 if all are completed or none exist
+  }
+
   // Load question data
   function loadQuestion(id) {
+    // Highlight the active question in the sidebar
+    document.querySelectorAll('.question-item').forEach(qi => {
+      qi.classList.toggle('active', parseInt(qi.getAttribute('data-id')) === id);
+    });
+
     // Automatically exit playground mode when loading a standard question
     state.activePlayground = false;
     if (state.playgroundDb) {
@@ -1011,6 +1039,15 @@
     
     // Render submission history
     renderSubmissions();
+    
+    // Hide bottom console by default when a new question is loaded
+    el.consoleContainer.style.display = 'none';
+    el.consoleResizer.style.display = 'none';
+    if (state.editorInstance) {
+      setTimeout(() => {
+        state.editorInstance.layout();
+      }, 50);
+    }
     
     // Switch left tabs back to Description
     document.querySelector('.pane-tab[data-tab="tab-description"]').click();
@@ -1419,8 +1456,8 @@
       }
 
       // 3. Render Sample Data tables & Expected Output inside el.descriptionTestcases (Always show Case 1 for description)
-      if (el.descriptionTestcases.children.length === 0) {
-        el.descriptionTestcases.innerHTML = "";
+      el.descriptionTestcases.innerHTML = "";
+      {
         
         // Use default database (Case 1)
         const descDb = new state.SQL.Database();
@@ -1516,10 +1553,52 @@
 
   // Hints system triggers
   function resetSolutionTabs() {
-    el.hintPlaceholder.style.display = "flex";
-    el.solutionBlock.style.display = "none";
-    el.hintsContainer.innerHTML = "";
-    el.hintCountText.textContent = `0/3`;
+    const completedList = state.completedQuestions[state.activeDifficulty] || [];
+    const isCompleted = completedList.includes(state.activeQuestionId);
+
+    if (isCompleted) {
+      el.hintPlaceholder.style.display = "none";
+      el.solutionBlock.style.display = "block";
+      el.hintCountText.textContent = `3/3`;
+      
+      const q = SQLPracticeQuestions.getQuestion(state.activeDifficulty, state.activeQuestionId);
+      if (q) {
+        el.hintsContainer.innerHTML = "";
+        
+        // Append all hints
+        q.hints.forEach((hintText, idx) => {
+          const hintBox = document.createElement('div');
+          hintBox.className = "hint-box";
+          hintBox.innerHTML = `
+            <div class="hint-box-header">
+              <i class="fa-regular fa-lightbulb"></i> Hint #${idx + 1}
+            </div>
+            <div>${hintText}</div>
+          `;
+          el.hintsContainer.appendChild(hintBox);
+        });
+
+        // Append solution revealed banner
+        const solMsg = document.createElement('div');
+        solMsg.className = "hint-box";
+        solMsg.style.borderColor = "var(--color-success)";
+        solMsg.innerHTML = `
+          <div class="hint-box-header" style="color: var(--color-success);">
+            <i class="fa-solid fa-circle-check"></i> Solution Unlocked
+          </div>
+          <div>โจทย์ข้อนี้แก้เสร็จสิ้นแล้ว! แสดงเฉลยด้านล่างเพื่อให้ตรวจสอบความรู้ย้อนหลัง</div>
+        `;
+        el.hintsContainer.appendChild(solMsg);
+      }
+      
+      state.hintsRevealed = 4; // Bypasses progressive checks to allow updateSolutionTab() execution
+      updateSolutionTab();
+    } else {
+      el.hintPlaceholder.style.display = "flex";
+      el.solutionBlock.style.display = "none";
+      el.hintsContainer.innerHTML = "";
+      el.hintCountText.textContent = `0/3`;
+    }
   }
 
   // Hints progressive triggers
@@ -1713,6 +1792,11 @@
     }
 
     if (state.activePlayground) {
+      el.consoleContainer.style.display = 'flex';
+      el.consoleResizer.style.display = 'block';
+      if (state.editorInstance) {
+        state.editorInstance.layout();
+      }
       el.resultTabButton.click();
       el.resultOutputContainer.innerHTML = `<div class="console-empty-state"><i class="fa-solid fa-spinner fa-spin"></i> Running your query...</div>`;
       executePlaygroundQuery(userCode);
@@ -1808,6 +1892,19 @@
           renderResultUI("Wrong Answer", `Wrong Answer on Testcase ${failedTestcase.id} (${failedTestcase.name}): ${failedReason}`, failedUserColumns, failedUserRows, failedExpectedColumns, failedExpectedRows, failedTestcase.id);
         }
         saveSubmissionRecord(userCode, "Wrong Answer", isSubmit);
+
+        // Show console and switch to Testcase tab showing the failed testcase
+        el.consoleContainer.style.display = 'flex';
+        el.consoleResizer.style.display = 'block';
+        if (state.editorInstance) {
+          state.editorInstance.layout();
+        }
+        state.activeTestcaseId = failedTestcase.id;
+        renderTestcase();
+        const testcaseTab = document.querySelector('.console-tab[data-console-tab="panel-testcase"]');
+        if (testcaseTab) {
+          testcaseTab.click();
+        }
       } else {
         // All 10 testcases passed successfully!
         renderResultUI("Accepted", "Passed all 10 testcases successfully!", null, null, [], []);
@@ -1818,6 +1915,17 @@
           completedList.push(state.activeQuestionId);
           saveProgress();
           renderQuestionList();
+        }
+        
+        // Show console and switch to Result tab
+        el.consoleContainer.style.display = 'flex';
+        el.consoleResizer.style.display = 'block';
+        if (state.editorInstance) {
+          state.editorInstance.layout();
+        }
+        const resultTab = document.querySelector('.console-tab[data-console-tab="panel-result"]');
+        if (resultTab) {
+          resultTab.click();
         }
         
         setTimeout(() => {
@@ -1894,13 +2002,37 @@
         }
       }
 
-      // Re-render the testcase tab to show the color badges and user outputs
-      renderTestcase();
-      
-      // Make sure the Testcase tab is active
-      const testcaseTab = document.querySelector('.console-tab[data-console-tab="panel-testcase"]');
-      if (testcaseTab) {
-        testcaseTab.click();
+      // Check if any testcase failed
+      let failedTestcaseId = null;
+      for (let i = 0; i < state.currentTestcases.length; i++) {
+        const tc = state.currentTestcases[i];
+        if (state.runResults[tc.id] && !state.runResults[tc.id].correct) {
+          failedTestcaseId = tc.id;
+          break;
+        }
+      }
+
+      // Show bottom console container and resizer
+      el.consoleContainer.style.display = 'flex';
+      el.consoleResizer.style.display = 'block';
+      if (state.editorInstance) {
+        state.editorInstance.layout();
+      }
+
+      if (failedTestcaseId !== null) {
+        state.activeTestcaseId = failedTestcaseId;
+        renderTestcase();
+        const testcaseTab = document.querySelector('.console-tab[data-console-tab="panel-testcase"]');
+        if (testcaseTab) {
+          testcaseTab.click();
+        }
+      } else {
+        // All testcases passed on Run Code
+        renderResultUI("Accepted", "Passed all testcases successfully!", null, null, [], []);
+        const resultTab = document.querySelector('.console-tab[data-console-tab="panel-result"]');
+        if (resultTab) {
+          resultTab.click();
+        }
       }
     }
   }

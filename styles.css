@@ -320,6 +320,17 @@ body {
 }
 
 /* Description Tab Content */
+.problem-description-header {
+  position: sticky;
+  top: -20px;
+  background-color: var(--bg-main);
+  z-index: 10;
+  padding: 20px 0 15px 0;
+  margin-top: -20px;
+  border-bottom: 1px solid var(--border-color);
+  margin-bottom: 25px;
+}
+
 .problem-title {
   font-size: 1.35rem;
   font-weight: 600;
@@ -350,7 +361,7 @@ body {
 .problem-description-text {
   font-size: 0.95rem;
   line-height: 1.6;
-  margin-bottom: 25px;
+  margin-bottom: 0;
   color: var(--text-main);
 }
 
@@ -600,10 +611,10 @@ body {
 
 /* Bottom Collapsible Console */
 .console-container {
+  display: none; /* Hidden by default */
   height: 250px;
   background-color: var(--bg-panel);
   border-top: 1px solid var(--border-color);
-  display: flex;
   flex-direction: column;
   transition: height 0.2s ease;
 }
@@ -614,6 +625,7 @@ body {
 
 /* Horizontal Resizer helper for Bottom Console */
 .console-resizer {
+  display: none; /* Hidden by default */
   height: 6px;
   background-color: var(--bg-main);
   border-top: 1px solid var(--border-color);

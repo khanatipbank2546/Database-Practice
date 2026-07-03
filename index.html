@@ -170,16 +170,18 @@
         <div class="tab-content-container">
           <!-- Description Tab -->
           <div class="tab-panel active" id="tab-description">
-            <div class="problem-title">
-              <span id="problemId">#1</span>
-              <span id="problemTitle">Find Active Customers</span>
-            </div>
-            <div class="problem-meta">
-              <span id="problemDifficulty" class="difficulty-badge diff-easy">Easy</span>
-              <span id="problemTopic" class="problem-topic">SELECT & WHERE</span>
-            </div>
-            <div class="problem-description-text" id="problemDescription">
-              Please select a question from the sidebar to begin practicing.
+            <div class="problem-description-header">
+              <div class="problem-title">
+                <span id="problemId">#1</span>
+                <span id="problemTitle">Find Active Customers</span>
+              </div>
+              <div class="problem-meta">
+                <span id="problemDifficulty" class="difficulty-badge diff-easy">Easy</span>
+                <span id="problemTopic" class="problem-topic">SELECT & WHERE</span>
+              </div>
+              <div class="problem-description-text" id="problemDescription">
+                Please select a question from the sidebar to begin practicing.
+              </div>
             </div>
 
             <!-- Database Schema Visualizer -->
@@ -488,13 +490,13 @@
       if (typeof require !== 'undefined') {
         try {
           const { ipcRenderer } = require('electron');
-          ipcRenderer.send('go-to-launcher');
+          ipcRenderer.send('go-to-database-launcher');
           return;
         } catch (e) {
           console.error("IPC failed, using fallback", e);
         }
       }
-      window.location.href = '../launcher.html';
+      window.location.href = '../database-launcher.html';
     }
 
     // Auto-focus window on mouse hover to prevent Electron focus loss issues
